@@ -1,0 +1,323 @@
+// Command muninnward-agent monitors a machine for MuninnWard.
+//
+//	muninnward-agent install --org <id> --agent-id <id> --gateway wss://agent.example.com --token <install token>
+//	muninnward-agent pair --gateway wss://agent.example.com
+//	muninnward-agent run
+//	muninnward-agent status
+//	muninnward-agent uninstall [--purge]
+//	muninnward-agent version
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/agent"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/enroll"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/identity"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/update"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/platform"
+)
+
+// Set at build time by the release pipeline:
+//
+//	-ldflags "-X main.version=$(cat VERSION) -X main.releaseKey=<AGENT_RELEASE_PUBLIC_KEY>"
+//
+// releaseKey verifies update manifests; a build without it never installs updates.
+var (
+	version    = "0.3.0-dev"
+	releaseKey = ""
+)
+
+const usage = `MuninnWard monitoring agent
+
+Usage:
+  muninnward-agent install --org ID --agent-id ID --gateway URL (--token TOKEN | --token-stdin) [--no-service]
+      Enrol with the single-use install token from the platform and start the service.
+      The token can also come from MUNINNWARD_INSTALL_TOKEN.
+  muninnward-agent pair --gateway URL [--no-service]
+      Show a pairing code to enter under "Add existing agent" in a project.
+  muninnward-agent run
+      Run in the foreground (what the service runs).
+  muninnward-agent status
+      Show the identity and a current measurement.
+  muninnward-agent uninstall [--purge]
+      Remove the service (--purge also deletes the key and identity).
+  muninnward-agent version
+`
+
+func main() {
+	// A panic in main logs its stack and exits with 1 (a failure the service manager restarts).
+	defer logging.RecoverExit("main", 1)
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	plat, err := currentPlatform()
+	if err != nil {
+		fail(fmt.Errorf("detect platform: %w", err))
+	}
+	store := identity.Store{Dir: plat.StateDir()}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	args := os.Args[2:]
+	switch os.Args[1] {
+	case "install", "enroll":
+		err = install(ctx, plat, store, args, os.Args[1] == "install")
+	case "pair":
+		err = pair(ctx, plat, store, args)
+	case "run":
+		binary := executablePath()
+		runAgent := func(ctx context.Context, output io.Writer) error {
+			agentLogger := logging.SetOutput(output)
+			// A new version counts its starts and rolls back after too many; the old one picks up
+			// the outcome of an update to report it.
+			updateState, err := update.Startup(store.Dir, binary, version)
+			if errors.Is(err, update.ErrRestart) {
+				agentLogger.Warn("the update did not come up; the previous version was restored and starts next")
+				return err
+			}
+			if err != nil {
+				return fmt.Errorf("update check: %w", err)
+			}
+			return (&agent.Agent{
+				Store: store, Platform: plat, Logger: agentLogger, Version: version,
+				ReleaseKey: releaseKey, Binary: binary, Update: updateState,
+			}).Run(ctx)
+		}
+		// Windows starts services through the service control manager.
+		if runner, ok := plat.(platform.ServiceRunner); ok {
+			handled, serviceErr := runner.RunAsService(runAgent)
+			if handled {
+				err = serviceErr
+				break
+			}
+		}
+		err = runAgent(ctx, os.Stderr)
+	case "status":
+		err = status(ctx, plat, store)
+	case "uninstall":
+		err = uninstall(plat, store, args)
+	case "version", "--version", "-v":
+		fmt.Println(version)
+	case "help", "--help", "-h":
+		fmt.Print(usage)
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fail(err)
+	}
+}
+
+// executablePath is the running binary with symlinks resolved ("" when unknown: no updates).
+func executablePath() string {
+	path, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
+// fail is where every error of a command ends: logged once, centrally, then exit 1.
+func fail(err error) {
+	logging.LogError(err, "command", command())
+	os.Exit(1)
+}
+
+func command() string {
+	if len(os.Args) > 1 {
+		return os.Args[1]
+	}
+	return ""
+}
+
+func readToken(flagValue string, fromStdin bool) (string, error) {
+	if fromStdin {
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", fmt.Errorf("read the install token from stdin: %w", err)
+		}
+		return strings.TrimSpace(line), nil
+	}
+	if flagValue != "" {
+		return flagValue, nil
+	}
+	return strings.TrimSpace(os.Getenv("MUNINNWARD_INSTALL_TOKEN")), nil
+}
+
+func install(ctx context.Context, plat platform.Platform, store identity.Store, args []string, withService bool) error {
+	flags := flag.NewFlagSet("install", flag.ContinueOnError)
+	org := flags.String("org", "", "organization id shown with the install command")
+	agentID := flags.String("agent-id", "", "agent id shown with the install command")
+	gateway := flags.String("gateway", "", "agent gateway URL, e.g. wss://agent.example.com")
+	tokenFlag := flags.String("token", "", "single-use install token")
+	tokenStdin := flags.Bool("token-stdin", false, "read the install token from standard input")
+	noService := flags.Bool("no-service", false, "only enrol, do not install the service")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	token, err := readToken(*tokenFlag, *tokenStdin)
+	if err != nil {
+		return err
+	}
+	if *agentID == "" || *gateway == "" || token == "" {
+		return errors.New("--agent-id, --gateway and an install token are required")
+	}
+	client, err := enroll.NewClient(*gateway)
+	if err != nil {
+		return fmt.Errorf("gateway URL: %w", err)
+	}
+	key, err := identity.NewKey()
+	if err != nil {
+		return fmt.Errorf("create agent key: %w", err)
+	}
+	assigned, err := client.Enroll(ctx, protocol.EnrollRequest{
+		AgentID:      *agentID,
+		Token:        token,
+		PublicKey:    identity.PublicKey(key),
+		AgentVersion: version,
+		HostInfo:     plat.HostInfo(),
+	})
+	if err != nil {
+		return fmt.Errorf("enrol: %w", err)
+	}
+	// The platform decides the organization; refuse to run if it is not the one the user expected.
+	if *org != "" && !strings.EqualFold(assigned.OrganizationID, *org) {
+		return fmt.Errorf("the platform assigned organization %s, not %s: not installing", assigned.OrganizationID, *org)
+	}
+	if err := secureState(plat); err != nil {
+		return fmt.Errorf("secure state directory: %w", err)
+	}
+	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC()}); err != nil {
+		return fmt.Errorf("save identity: %w", err)
+	}
+	fmt.Printf("Enrolled agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
+	return startService(plat, withService && !*noService)
+}
+
+func pair(ctx context.Context, plat platform.Platform, store identity.Store, args []string) error {
+	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
+	gateway := flags.String("gateway", "", "agent gateway URL, e.g. wss://agent.example.com")
+	noService := flags.Bool("no-service", false, "only pair, do not install the service")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *gateway == "" {
+		return errors.New("--gateway is required")
+	}
+	client, err := enroll.NewClient(*gateway)
+	if err != nil {
+		return fmt.Errorf("gateway URL: %w", err)
+	}
+	key, err := identity.NewKey()
+	if err != nil {
+		return fmt.Errorf("create agent key: %w", err)
+	}
+	pairing, err := client.StartPairing(ctx, protocol.PairRequest{
+		PublicKey:    identity.PublicKey(key),
+		OS:           plat.OS(),
+		AgentVersion: version,
+		HostInfo:     plat.HostInfo(),
+	})
+	if err != nil {
+		return fmt.Errorf("start pairing: %w", err)
+	}
+	fmt.Printf("\n  Pairing code:  %s\n\n", pairing.Code)
+	fmt.Printf("In MuninnWard, open the project, choose Monitoring agents > Add existing agent and enter the code.\n")
+	fmt.Printf("Waiting until %s ...\n", pairing.ExpiresAt)
+	assigned, err := client.WaitForPairing(ctx, pairing)
+	if err != nil {
+		return fmt.Errorf("wait for pairing: %w", err)
+	}
+	if err := secureState(plat); err != nil {
+		return fmt.Errorf("secure state directory: %w", err)
+	}
+	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC()}); err != nil {
+		return fmt.Errorf("save identity: %w", err)
+	}
+	fmt.Printf("Paired: agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
+	return startService(plat, !*noService)
+}
+
+func startService(plat platform.Platform, enabled bool) error {
+	if !enabled {
+		fmt.Println("Start the agent with: muninnward-agent run")
+		return nil
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find the agent binary: %w", err)
+	}
+	if err := plat.InstallService(binary); err != nil {
+		if errors.Is(err, platform.ErrNotSupported) {
+			fmt.Println("Service installation is not available on this OS yet; start the agent with: muninnward-agent run")
+			return nil
+		}
+		return fmt.Errorf("install service: %w", err)
+	}
+	fmt.Println("Service installed and started.")
+	return nil
+}
+
+func status(ctx context.Context, plat platform.Platform, store identity.Store) error {
+	_, state, err := store.Load()
+	if err != nil {
+		return fmt.Errorf("load identity: %w", err)
+	}
+	out := map[string]any{"identity": state.Identity, "enrolledAt": state.EnrolledAt, "version": version, "stateDir": store.Dir}
+	if sample, err := agent.Snapshot(ctx, plat.Collector()); err == nil {
+		out["sample"] = sample
+	} else {
+		out["sampleError"] = err.Error()
+	}
+	encoded, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode status: %w", err)
+	}
+	fmt.Println(string(encoded))
+	return nil
+}
+
+func uninstall(plat platform.Platform, store identity.Store, args []string) error {
+	flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+	purge := flags.Bool("purge", false, "also delete the key and identity")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if err := plat.UninstallService(); err != nil && !errors.Is(err, platform.ErrNotSupported) {
+		return fmt.Errorf("uninstall service: %w", err)
+	}
+	if *purge {
+		if err := store.Remove(); err != nil {
+			return fmt.Errorf("remove identity: %w", err)
+		}
+	}
+	return nil
+}
+
+// secureState restricts the state directory before the key is written (where the OS needs it).
+func secureState(plat platform.Platform) error {
+	if securer, ok := plat.(platform.StateSecurer); ok {
+		return securer.SecureStateDir()
+	}
+	return nil
+}

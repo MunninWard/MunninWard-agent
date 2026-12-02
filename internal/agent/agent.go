@@ -1,0 +1,315 @@
+// Package agent is the long-running part: it keeps one connection to the gateway (reconnecting
+// with backoff), sends heartbeats, applies signed configurations, measures the machine and turns
+// threshold crossings into buffered events.
+package agent
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/buffer"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/identity"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/thresholds"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/update"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/platform"
+)
+
+// ErrRevoked means the platform revoked this agent: it must not reconnect with this key.
+var ErrRevoked = errors.New("the platform revoked this agent")
+
+const (
+	configCacheFile = "config.json"
+	bufferMaxBytes  = 16 << 20
+	minBackoff      = time.Second
+	maxBackoff      = 5 * time.Minute
+	// How often the agent checks whether it has been enrolled while it waits for an identity.
+	enrolmentPoll = 30 * time.Second
+	// Shorter interruptions (a gateway restart) are not reported as events.
+	outageWorthReporting = time.Minute
+	// A loop that panicked starts again after this (doubling up to a minute).
+	panicRestartDelay = 5 * time.Second
+)
+
+// Agent runs until its context ends.
+type Agent struct {
+	Store    identity.Store
+	Platform platform.Platform
+	Logger   *slog.Logger
+	Version  string
+	// ReleaseKey is the release signing key's public half (built in); updates need it.
+	ReleaseKey string
+	// Binary is the running executable (updates replace it); empty = updates are refused.
+	Binary string
+	// Update is what update.Startup found: a new version to confirm, or an outcome to report.
+	Update update.State
+
+	key ed25519.PrivateKey
+	// nextKey is a rotated key the platform may already have switched to (crash during rotation).
+	nextKey   ed25519.PrivateKey
+	tryNext   bool
+	state     identity.State
+	buffer    *buffer.Buffer
+	started   time.Time
+	evaluator *thresholds.Evaluator
+
+	hostname string
+	logState *logs.StateStore
+
+	mu         sync.Mutex
+	cfg        config.Config
+	cfgVersion int
+	watchers   []chan struct{}
+	// Delivery of buffered events pauses until then (quota, rate limit from the gateway).
+	pauseFlushUntil time.Time
+	lastDropped     uint64
+
+	// updating: an update is being downloaded; updateDone receives its result.
+	updating   atomic.Bool
+	updateDone chan updateResult
+	// updateMu/updateSettled: a new version is either confirmed or rolled back, once.
+	updateMu      sync.Mutex
+	updateSettled bool
+	// restart ends Run with update.ErrRestart (the new binary or a rollback is in place).
+	restart context.CancelCauseFunc
+}
+
+// Run waits for an identity if the agent is not enrolled yet (so `pair` or `install` can run
+// while the service is already up), then connects and keeps working.
+func (a *Agent) Run(parent context.Context) error {
+	ctx, restart := context.WithCancelCause(parent)
+	defer restart(nil)
+	a.restart = restart
+	a.updateDone = make(chan updateResult, 1)
+	a.started = time.Now()
+	a.evaluator = thresholds.NewEvaluator()
+	a.hostname, _ = os.Hostname()
+	if name, ok := a.Platform.HostInfo()["hostname"].(string); ok && name != "" {
+		a.hostname = name
+	}
+	for {
+		key, state, err := a.Store.Load()
+		if err == nil {
+			a.key, a.state = key, state
+			a.nextKey = a.Store.LoadNextKey()
+			break
+		}
+		if !errors.Is(err, identity.ErrNotEnrolled) {
+			return fmt.Errorf("load identity: %w", err)
+		}
+		a.Logger.Warn("not enrolled yet; waiting", "stateDir", a.Store.Dir)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(enrolmentPoll):
+		}
+	}
+	a.Logger.Info("agent starting", "agentId", a.state.AgentID, "organizationId", a.state.OrganizationID, "version", a.Version)
+
+	var err error
+	a.buffer, err = buffer.Open(filepath.Join(a.Store.Dir, "buffer"), bufferMaxBytes)
+	if err != nil {
+		return fmt.Errorf("open buffer: %w", err)
+	}
+	a.logState, err = logs.OpenStateStore(filepath.Join(a.Store.Dir, "logs-state.json"))
+	if err != nil {
+		return fmt.Errorf("open log state: %w", err)
+	}
+	a.loadCachedConfig()
+	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
+
+	if a.Update.Pending {
+		go func() {
+			defer logging.Recover("update deadline")
+			a.updateDeadline(ctx)
+		}()
+	}
+	// The loops start over after a panic (logged with its stack) instead of ending the agent.
+	go logging.Supervise(ctx, "sample loop", panicRestartDelay, a.sampleLoop)
+	go logging.Supervise(ctx, "collect loop", panicRestartDelay, a.collectLoop)
+	err = a.connectLoop(ctx)
+	if cause := context.Cause(ctx); errors.Is(cause, update.ErrRestart) && parent.Err() == nil {
+		return cause
+	}
+	if errors.Is(err, ErrRevoked) {
+		a.Logger.Error("access revoked by the platform; removing identity. Re-install or pair to continue.")
+		if removeErr := a.Store.Remove(); removeErr != nil {
+			return fmt.Errorf("%w; removing the identity failed: %w", err, removeErr)
+		}
+	}
+	return err
+}
+
+// Config returns the configuration in use and its version (0 = defaults, none received yet).
+func (a *Agent) Config() (config.Config, int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cfg, a.cfgVersion
+}
+
+func (a *Agent) setConfig(cfg config.Config, version int) {
+	a.mu.Lock()
+	a.cfg, a.cfgVersion = cfg, version
+	watchers := a.watchers
+	a.mu.Unlock()
+	for _, watcher := range watchers {
+		select {
+		case watcher <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// watch returns a channel that receives a signal after every configuration change.
+func (a *Agent) watch() <-chan struct{} {
+	ch := make(chan struct{}, 1)
+	a.mu.Lock()
+	a.watchers = append(a.watchers, ch)
+	a.mu.Unlock()
+	return ch
+}
+
+// loadCachedConfig starts with the last verified configuration, so a restart without network
+// keeps the user's settings. The cache is verified again: it is only a file on disk.
+func (a *Agent) loadCachedConfig() {
+	a.setConfig(config.Default(), 0)
+	raw, err := a.Store.ReadFile(configCacheFile)
+	if err != nil {
+		return
+	}
+	var signed config.Signed
+	if json.Unmarshal(raw, &signed) != nil {
+		return
+	}
+	cfg, err := config.Verify(a.state.ConfigSigningKey, a.state.AgentID, signed)
+	if err != nil {
+		a.Logger.Warn("ignoring cached configuration", "err", err)
+		return
+	}
+	a.setConfig(cfg, signed.Version)
+}
+
+// applyConfig verifies, applies and caches a configuration from the gateway.
+func (a *Agent) applyConfig(signed config.Signed) error {
+	cfg, err := config.Verify(a.state.ConfigSigningKey, a.state.AgentID, signed)
+	if err != nil {
+		return fmt.Errorf("verify configuration %d: %w", signed.Version, err)
+	}
+	a.setConfig(cfg, signed.Version)
+	if encoded, err := json.Marshal(signed); err == nil {
+		if err := a.Store.WriteFile(configCacheFile, encoded); err != nil {
+			a.Logger.Warn("could not cache configuration", "err", err)
+		}
+	}
+	a.Logger.Info("configuration applied", "version", signed.Version)
+	return nil
+}
+
+func (a *Agent) connectLoop(ctx context.Context) error {
+	backoff := minBackoff
+	var outageSince time.Time
+	for {
+		connected, err := a.session(ctx, func() {
+			// Called once the new connection is authenticated.
+			if !outageSince.IsZero() && time.Since(outageSince) >= outageWorthReporting {
+				a.agentEvent("agent.connection.restored", "warning",
+					fmt.Sprintf("Connection to the platform restored after %s; buffered events are being delivered",
+						time.Since(outageSince).Round(time.Second)),
+					map[string]any{"outageSec": int(time.Since(outageSince).Seconds()), "buffered": a.buffer.Pending()})
+			}
+			outageSince = time.Time{}
+		})
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, ErrRevoked) {
+			return err
+		}
+		if errors.Is(err, update.ErrRestart) {
+			a.restart(err)
+			return err
+		}
+		if outageSince.IsZero() {
+			outageSince = time.Now()
+		}
+		if connected {
+			backoff = minBackoff
+		}
+		// Full jitter, so thousands of agents do not reconnect in the same second after an outage.
+		wait := time.Duration(rand.Int64N(int64(backoff))) + minBackoff
+		a.Logger.Warn("disconnected; reconnecting", "err", err, "in", wait.Round(time.Millisecond))
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		backoff = min(backoff*2, maxBackoff)
+	}
+}
+
+func (a *Agent) sampleLoop(ctx context.Context) {
+	collector := a.Platform.Collector()
+	changed := a.watch()
+	warned := false
+	for {
+		cfg, _ := a.Config()
+		timer := time.NewTimer(cfg.MetricsInterval())
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-changed:
+			timer.Stop()
+			continue
+		case <-timer.C:
+		}
+		sample, err := collector.Collect(ctx)
+		if err != nil {
+			if !warned {
+				a.Logger.Warn("cannot collect metrics", "err", err)
+				a.agentEvent("agent.metrics.unavailable", "warning",
+					"Performance values cannot be measured on this machine: "+err.Error(), nil)
+				warned = true
+			}
+			continue
+		}
+		a.evaluator.SetRules(thresholds.RulesFor(cfg, sample.Mounts()))
+		for _, event := range a.evaluator.ObserveSample(sample) {
+			a.Logger.Info("threshold event", "action", event.Action, "value", event.Value)
+			a.store(logs.Event{
+				Time:     event.At,
+				Severity: event.Severity,
+				Category: "performance",
+				Message:  event.Message,
+				Action:   event.Action,
+				Fields:   map[string]any{"rule": event.Key, "value": event.Value, "threshold": event.Threshold},
+			})
+		}
+	}
+}
+
+// Snapshot is for the status command: what the agent would report now.
+func Snapshot(ctx context.Context, collector metrics.Collector) (metrics.Sample, error) {
+	if _, err := collector.Collect(ctx); err != nil {
+		return metrics.Sample{}, fmt.Errorf("collect metrics: %w", err)
+	}
+	time.Sleep(time.Second) // rates need two readings
+	sample, err := collector.Collect(ctx)
+	if err != nil {
+		return metrics.Sample{}, fmt.Errorf("collect metrics: %w", err)
+	}
+	return sample, nil
+}

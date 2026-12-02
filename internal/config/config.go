@@ -1,0 +1,124 @@
+// Package config holds the agent settings managed from the platform. A configuration is only
+// ever applied after its signature (by the platform key pinned at enrolment) verifies.
+package config
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
+)
+
+// SchemaVersion is the configuration shape this agent understands.
+const SchemaVersion = 1
+
+// ErrBadSignature means the configuration did not come from the platform.
+var ErrBadSignature = errors.New("configuration signature does not verify")
+
+type Sustained struct {
+	Enabled     bool    `json:"enabled"`
+	Threshold   float64 `json:"threshold"`
+	DurationSec int     `json:"durationSec"`
+	CooldownSec int     `json:"cooldownSec"`
+}
+
+type Optional struct {
+	Enabled     bool     `json:"enabled"`
+	Threshold   *float64 `json:"threshold"`
+	DurationSec int      `json:"durationSec"`
+	CooldownSec int      `json:"cooldownSec"`
+}
+
+type Disk struct {
+	Enabled     bool     `json:"enabled"`
+	Threshold   float64  `json:"threshold"`
+	CooldownSec int      `json:"cooldownSec"`
+	Mounts      []string `json:"mounts"`
+}
+
+type Toggle struct {
+	Enabled bool `json:"enabled"`
+}
+
+type LogSource struct {
+	Type    string `json:"type"`
+	Enabled bool   `json:"enabled"`
+	Target  string `json:"target,omitempty"`
+}
+
+type Config struct {
+	SchemaVersion int `json:"schemaVersion"`
+	Reporting     struct {
+		MetricsIntervalSec   int `json:"metricsIntervalSec"`
+		HeartbeatIntervalSec int `json:"heartbeatIntervalSec"`
+	} `json:"reporting"`
+	Logs struct {
+		Enabled     bool        `json:"enabled"`
+		MinSeverity string      `json:"minSeverity"`
+		Sources     []LogSource `json:"sources"`
+	} `json:"logs"`
+	Monitoring struct {
+		CPU         Sustained `json:"cpu"`
+		Memory      Sustained `json:"memory"`
+		Disk        Disk      `json:"disk"`
+		DiskIO      Toggle    `json:"diskIo"`
+		Network     Toggle    `json:"network"`
+		Load        Optional  `json:"load"`
+		Temperature Optional  `json:"temperature"`
+	} `json:"monitoring"`
+}
+
+// MetricsInterval is how often performance values are collected (at least 10 s).
+func (c Config) MetricsInterval() time.Duration {
+	return time.Duration(max(c.Reporting.MetricsIntervalSec, 10)) * time.Second
+}
+
+// Default is used until the first configuration from the platform arrives.
+func Default() Config {
+	var c Config
+	c.SchemaVersion = SchemaVersion
+	c.Reporting.MetricsIntervalSec = 30
+	c.Reporting.HeartbeatIntervalSec = 30
+	c.Monitoring.CPU = Sustained{Enabled: true, Threshold: 90, DurationSec: 60, CooldownSec: 900}
+	c.Monitoring.Memory = Sustained{Enabled: true, Threshold: 90, DurationSec: 60, CooldownSec: 900}
+	c.Monitoring.Disk = Disk{Enabled: true, Threshold: 95, CooldownSec: 3600}
+	return c
+}
+
+// Signed is a configuration exactly as received, with its version and signature.
+type Signed struct {
+	Version   int             `json:"version"`
+	Raw       json.RawMessage `json:"config"`
+	Signature string          `json:"signature"`
+}
+
+// Verify checks the platform's signature and decodes the configuration.
+func Verify(signingKey, agentID string, signed Signed) (Config, error) {
+	key, err := base64.RawURLEncoding.DecodeString(signingKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return Config{}, errors.New("pinned configuration key is invalid")
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(signed.Signature)
+	if err != nil {
+		return Config{}, ErrBadSignature
+	}
+	text, err := protocol.ConfigSignaturePayload(agentID, signed.Version, signed.Raw)
+	if err != nil {
+		return Config{}, fmt.Errorf("canonical configuration: %w", err)
+	}
+	if !ed25519.Verify(ed25519.PublicKey(key), []byte(text), signature) {
+		return Config{}, ErrBadSignature
+	}
+	var cfg Config
+	if err := json.Unmarshal(signed.Raw, &cfg); err != nil {
+		return Config{}, fmt.Errorf("decode configuration: %w", err)
+	}
+	if cfg.SchemaVersion != SchemaVersion {
+		return Config{}, fmt.Errorf("configuration schema %d is not supported by this agent version", cfg.SchemaVersion)
+	}
+	return cfg, nil
+}

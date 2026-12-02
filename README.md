@@ -1,0 +1,79 @@
+# MuninnWard monitoring agent
+
+A background service that reports a machine's health to MuninnWard. It is written in Go: one
+static binary per OS, with no runtime to install. The protocol is described in
+[docs/agent-protocol.md](../../docs/agent-protocol.md).
+
+| Path | Contents |
+| --- | --- |
+| `cmd/muninnward-agent` | CLI: `install`, `pair`, `run`, `status`, `uninstall`, `version` |
+| `internal/protocol` | Wire types, signed texts, canonical JSON (checked against a fixture from the gateway) |
+| `internal/identity` | Ed25519 key pair and assigned identity (files with mode 0600) |
+| `internal/enroll` | `POST /v1/enroll` and pairing (`/v1/pair`) |
+| `internal/config` | Settings; only applied after the platform's signature verifies |
+| `internal/agent` | Connection, reconnect with backoff, heartbeats, configuration, sampling |
+| `internal/thresholds` | Duration, cooldown and recovery of threshold events |
+| `internal/logs` | Log events, severity filter, per-source rate limit, file tailing (rotation, truncation), read positions |
+| `internal/buffer` | Disk FIFO for events that are not delivered yet (16 MiB cap, oldest dropped first) |
+| `internal/metrics` | What is measured; each OS provides a `Collector` (`PortableCollector`: gopsutil, for Windows and macOS) |
+| `internal/release` | Release manifest: signing, verification, versions |
+| `internal/update` | Manual updates: verify, download, swap the binary, confirm or roll back |
+| `cmd/release-manifest` | Release key generation and the signed `manifest.json` of a release (CI) |
+| `platform` | The interface an OS implements |
+| `linux/` | `/proc`/`/sys` metrics (read locally for thresholds, never sent), journald, syslog and file sources, systemd service |
+| `windows/` | Windows service (SCM, restart on failure), ACL on the state directory, Event Log channels with bookmarks |
+| `mac/` | launchd daemon, unified logging (`log stream`, with the gap filled by `log show` after a restart) |
+| `installer/` | The `get-agent` image (Linux), `install.ps1` (Windows) and `install.sh` (macOS) |
+
+To add an OS, create a package that implements `platform.Platform` and select it in
+`cmd/muninnward-agent/platform_<os>.go`.
+
+## Installing
+
+The platform shows the install command for its current release, with all values filled in.
+For the form of the command on each OS, see "Releases and updates" in
+[docs/agent-protocol.md](../../docs/agent-protocol.md).
+
+- **New agent (Create agent in a project):**
+  - Linux: `sudo MUNINNWARD_INSTALL_TOKEN=… docker run … ghcr.io/munninward/get-agent:<version> install --org … --agent-id … --gateway …`
+  - Windows: in an elevated PowerShell, `$env:MUNINNWARD_INSTALL_TOKEN='…'; & ([scriptblock]::Create((irm <release>/install.ps1))) -Org … -AgentId … -Gateway …`
+  - macOS: `curl -fsSL <release>/install.sh | sudo MUNINNWARD_INSTALL_TOKEN=… sh -s -- --org … --agent-id … --gateway …`
+
+  The token works once and expires after an hour. It is passed in the environment, so it does
+  not appear in the installer's arguments. The agent creates its own key pair, and from then on
+  it uses that key.
+
+- **Existing agent (Add existing agent):** run `muninnward-agent pair --gateway
+  wss://agent.example.com` (or `install.ps1 -Pair` / `install.sh --pair`) and enter the code
+  it shows in the project.
+
+Updates are manual: **Update to X** on the agent's page. The agent verifies the signed release
+with the key built into it, and rolls back by itself if the new version does not come up.
+
+## Releasing
+
+1. Raise `VERSION` (for example `0.4.0`), and `BUNDLED_AGENT_VERSION` in
+   `apps/backend/src/modules/host-agents/releases.ts` to match.
+2. Merge, then push the tag `agent-v0.4.0`. The `agent-release` workflow builds, signs and
+   publishes the release (see docs/agent-protocol.md).
+3. Deploy the backend. Its install commands and **Update** button then offer the new version.
+
+One-time setup: create the release key with `go run ./cmd/release-manifest -keygen`. Store the
+seed as the secret `AGENT_RELEASE_SIGNING_KEY` and the public key as the variable
+`AGENT_RELEASE_PUBLIC_KEY`, then set `AGENT_RELEASE_PUBLIC_KEY` on the API and the gateway.
+Code signing is turned on with `AGENT_SIGN_WINDOWS` / `AGENT_SIGN_MACOS` once the certificates
+are in the secrets (see the workflow).
+
+## Developing
+
+Go is run through Docker, so a local Go install is not needed:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src golang:1.25-alpine sh -c "gofmt -l . ; go vet ./... && go test ./..."
+docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 golang:1.25-alpine \
+  go build -ldflags "-X main.version=$(cat VERSION)-dev" -o bin/muninnward-agent ./cmd/muninnward-agent
+```
+
+To regenerate the protocol fixture after changing the gateway's signing, see
+`internal/protocol/testdata/config_fixture.json`. It is produced with the backend's
+`loadConfigSigner`, `configSignaturePayload` and `canonicalJson`.

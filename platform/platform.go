@@ -1,0 +1,52 @@
+// Package platform is what an operating system must provide to run the agent. Each OS lives in
+// its own package (linux, windows, mac); adding an OS means implementing Platform there and
+// returning it from a build-tagged Current().
+package platform
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
+	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
+)
+
+// ErrNotSupported is returned for features an OS implementation does not have yet.
+var ErrNotSupported = errors.New("not supported on this operating system yet")
+
+// ServiceName is the name of the background service on every OS.
+const ServiceName = "muninnward-agent"
+
+type Platform interface {
+	// OS is the platform's name in the agent protocol: linux, windows or macos.
+	OS() string
+	// StateDir holds the key, identity, cached configuration and buffer.
+	StateDir() string
+	// Collector measures the machine.
+	Collector() metrics.Collector
+	// HostInfo describes the machine for the platform (host name, OS release, ...).
+	HostInfo() map[string]any
+	// LogSource builds a configured log source (ErrNotSupported for types the OS lacks).
+	// minSeverity lets sources skip lines early; state keeps their read positions.
+	LogSource(spec config.LogSource, minSeverity string, state *logs.StateStore) (logs.Source, error)
+	// InstallService registers the agent binary as a service that starts at boot, runs without
+	// a logged-in user and is restarted when it crashes, then starts it.
+	InstallService(binary string) error
+	// UninstallService stops and removes the service.
+	UninstallService() error
+}
+
+// ServiceRunner is implemented where the service manager starts the agent in its own way
+// (Windows services). RunAsService returns false when the process was not started as a service;
+// otherwise it runs the agent until the service is stopped, with logs going to logs.
+type ServiceRunner interface {
+	RunAsService(run func(ctx context.Context, logs io.Writer) error) (bool, error)
+}
+
+// StateSecurer restricts the state directory before the key is written to it (Windows ACLs;
+// Unix uses file modes).
+type StateSecurer interface {
+	SecureStateDir() error
+}
