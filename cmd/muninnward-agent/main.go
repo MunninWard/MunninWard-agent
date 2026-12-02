@@ -23,13 +23,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/agent"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/enroll"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/identity"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/update"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/platform"
+	"github.com/MunninWard/MunninWard-agent/internal/agent"
+	"github.com/MunninWard/MunninWard-agent/internal/enroll"
+	"github.com/MunninWard/MunninWard-agent/internal/identity"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/update"
+	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
 // Set at build time by the release pipeline:

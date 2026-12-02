@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
 )
 
 // maxGap bounds how far back a restart reads what was logged while the agent was stopped.

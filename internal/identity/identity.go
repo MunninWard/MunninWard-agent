@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 )
 
 const (

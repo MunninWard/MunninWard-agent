@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 )
 
 // ErrRejected is returned for a token or pairing the gateway did not accept.

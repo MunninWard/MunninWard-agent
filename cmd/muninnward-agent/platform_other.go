@@ -5,7 +5,7 @@ package main
 import (
 	"errors"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/platform"
+	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
 func currentPlatform() (platform.Platform, error) {

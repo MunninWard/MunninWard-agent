@@ -16,7 +16,7 @@ func SystemdUnit(binary, stateDir string) string {
 	lines := []string{
 		"[Unit]",
 		"Description=MuninnWard monitoring agent",
-		"Documentation=https://github.com/MunninWard/MuninnWard",
+		"Documentation=https://github.com/MunninWard/MunninWard-agent",
 		"Wants=network-online.target",
 		"After=network-online.target",
 		"StartLimitIntervalSec=0",

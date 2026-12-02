@@ -10,8 +10,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 )
 
 // Rule watches one value.

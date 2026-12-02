@@ -30,7 +30,7 @@ $Hashes = @{
   'arm64' = '__SHA256_WINDOWS_ARM64__'
 }
 $BaseUrl = if ($env:MUNINNWARD_RELEASE_URL) { $env:MUNINNWARD_RELEASE_URL.TrimEnd('/') } else {
-  "https://github.com/MunninWard/MuninnWard/releases/download/agent-v$Version"
+  "https://github.com/MunninWard/MunninWard-agent/releases/download/agent-v$Version"
 }
 
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()

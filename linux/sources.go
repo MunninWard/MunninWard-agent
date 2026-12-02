@@ -6,8 +6,8 @@ import (
 	"errors"
 	"os"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
+	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
 )
 
 // errNotSupported mirrors platform.ErrNotSupported (the platform package imports this one's

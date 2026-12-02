@@ -9,9 +9,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/update"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/update"
 )
 
 type updateResult struct {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 )
 
 func TestVerifyAcceptsTheGatewaysSignature(t *testing.T) {

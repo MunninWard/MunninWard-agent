@@ -1,4 +1,4 @@
-module github.com/MunninWard/MuninnWard/apps/munninWard-agent
+module github.com/MunninWard/MunninWard-agent
 
 go 1.25
 

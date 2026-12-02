@@ -29,8 +29,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/release"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/release"
 )
 
 const (

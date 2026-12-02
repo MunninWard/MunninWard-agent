@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/config"
 )
 
 func ptr(v float64) *float64 { return &v }

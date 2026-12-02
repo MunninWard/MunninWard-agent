@@ -17,15 +17,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/buffer"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/identity"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/thresholds"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/update"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/platform"
+	"github.com/MunninWard/MunninWard-agent/internal/buffer"
+	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/identity"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
+	"github.com/MunninWard/MunninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/thresholds"
+	"github.com/MunninWard/MunninWard-agent/internal/update"
+	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
 // ErrRevoked means the platform revoked this agent: it must not reconnect with this key.

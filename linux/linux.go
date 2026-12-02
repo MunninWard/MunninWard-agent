@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 )
 
 // DefaultStateDir is where the service keeps its key, identity, configuration and buffer.

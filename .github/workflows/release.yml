@@ -1,0 +1,195 @@
+name: Agent release
+
+# Publishes a monitoring agent release when a tag agent-v<VERSION> is pushed.
+# VERSION is the single source of the version.
+#
+# Needs:
+#   secret   AGENT_RELEASE_SIGNING_KEY   Ed25519 seed that signs manifest.json
+#                                        (create with: go run ./cmd/release-manifest -keygen)
+#   variable AGENT_RELEASE_PUBLIC_KEY    its public key, built into every agent
+# Optional code signing, switched on by repository variables once certificates exist:
+#   variable AGENT_SIGN_WINDOWS=true     secrets WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD
+#   variable AGENT_SIGN_MACOS=true       secrets MACOS_CERTIFICATE (base64 .p12), MACOS_CERTIFICATE_PASSWORD,
+#                                        MACOS_SIGNING_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+
+on:
+  push:
+    tags: ['agent-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version matches the tag
+        id: version
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "agent-v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match VERSION ${version}" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Release key is configured
+        run: test -n "${{ vars.AGENT_RELEASE_PUBLIC_KEY }}" || (echo "Set the AGENT_RELEASE_PUBLIC_KEY variable" >&2 && exit 1)
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build every platform
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_KEY: ${{ vars.AGENT_RELEASE_PUBLIC_KEY }}
+        run: |
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            os="${target%/*}"; arch="${target#*/}"; ext=""
+            [ "$os" = windows ] && ext=".exe"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath \
+              -ldflags "-s -w -X main.version=${VERSION} -X main.releaseKey=${RELEASE_KEY}" \
+              -o "dist/muninnward-agent-${os}-${arch}${ext}" ./cmd/muninnward-agent
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries
+          path: dist/
+
+  sign-windows:
+    needs: build
+    if: vars.AGENT_SIGN_WINDOWS == 'true'
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: binaries, path: dist }
+      - name: Authenticode
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:CERTIFICATE))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            & $signtool.FullName sign /fd SHA256 /f cert.pfx /p $env:PASSWORD /tr http://timestamp.digicert.com /td SHA256 $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          Remove-Item cert.pfx
+      - uses: actions/upload-artifact@v4
+        with: { name: binaries-windows, path: 'dist/*.exe' }
+
+  sign-macos:
+    needs: build
+    if: vars.AGENT_SIGN_MACOS == 'true'
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: binaries, path: dist }
+      - name: Sign and notarize
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          echo "$CERTIFICATE" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
+          security list-keychains -s build.keychain
+          for file in dist/muninnward-agent-darwin-*; do
+            codesign --force --options runtime --timestamp --sign "$IDENTITY" "$file"
+            ditto -c -k "$file" "$file.zip"
+            xcrun notarytool submit "$file.zip" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+            rm "$file.zip"
+          done
+          rm cert.p12
+      - uses: actions/upload-artifact@v4
+        with: { name: binaries-macos, path: 'dist/muninnward-agent-darwin-*' }
+
+  publish:
+    needs: [build, sign-windows, sign-macos]
+    # Runs when the optional signing jobs succeeded or were skipped.
+    if: always() && needs.build.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/download-artifact@v4
+        with: { name: binaries, path: dist }
+      # Signed binaries replace the unsigned ones (hashes are taken after signing).
+      - uses: actions/download-artifact@v4
+        if: needs.sign-windows.result == 'success'
+        with: { name: binaries-windows, path: dist }
+      - uses: actions/download-artifact@v4
+        if: needs.sign-macos.result == 'success'
+        with: { name: binaries-macos, path: dist }
+
+      - name: Signed manifest
+        env:
+          AGENT_RELEASE_SIGNING_KEY: ${{ secrets.AGENT_RELEASE_SIGNING_KEY }}
+        run: go run ./cmd/release-manifest -dir dist -version "$VERSION"
+
+      - name: Install scripts with this release's hashes
+        run: |
+          for script in installer/install.ps1 installer/install.sh; do
+            [ -f "$script" ] || continue
+            out="dist/$(basename "$script")"
+            cp "$script" "$out"
+            sed -i "s/__AGENT_VERSION__/${VERSION}/g" "$out"
+            for key in $(jq -r '.files | keys[]' dist/manifest.json); do
+              placeholder="__SHA256_$(echo "$key" | tr '/a-z' '_A-Z')__"
+              sed -i "s/${placeholder}/$(jq -r --arg k "$key" '.files[$k].sha256' dist/manifest.json)/g" "$out"
+            done
+          done
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "agent-v${VERSION}" dist/* --title "Monitoring agent ${VERSION}" --notes "Monitoring agent ${VERSION}. Verify manifest.json with manifest.sig and the release key."
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Installer image
+        run: |
+          docker build -f installer/Dockerfile \
+            --build-arg VERSION="$VERSION" --build-arg RELEASE_KEY="${{ vars.AGENT_RELEASE_PUBLIC_KEY }}" \
+            -t "ghcr.io/munninward/get-agent:${VERSION}" -t ghcr.io/munninward/get-agent:latest .
+          docker push "ghcr.io/munninward/get-agent:${VERSION}"
+          docker push ghcr.io/munninward/get-agent:latest

@@ -16,7 +16,7 @@ set -eu
 VERSION='__AGENT_VERSION__'
 SHA256_AMD64='__SHA256_DARWIN_AMD64__'
 SHA256_ARM64='__SHA256_DARWIN_ARM64__'
-BASE_URL="${MUNINNWARD_RELEASE_URL:-https://github.com/MunninWard/MuninnWard/releases/download/agent-v$VERSION}"
+BASE_URL="${MUNINNWARD_RELEASE_URL:-https://github.com/MunninWard/MunninWard-agent/releases/download/agent-v$VERSION}"
 BASE_URL="${BASE_URL%/}"
 INSTALL_DIR=/usr/local/bin
 

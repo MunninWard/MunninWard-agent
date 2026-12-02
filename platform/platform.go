@@ -8,9 +8,9 @@ import (
 	"errors"
 	"io"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
+	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 )
 
 // ErrNotSupported is returned for features an OS implementation does not have yet.

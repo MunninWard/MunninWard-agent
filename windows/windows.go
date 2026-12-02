@@ -13,10 +13,10 @@ import (
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/mem"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/config"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/metrics"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/platform"
+	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
+	"github.com/MunninWard/MunninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
 type Platform struct {

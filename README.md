@@ -2,7 +2,7 @@
 
 A background service that reports a machine's health to MuninnWard. It is written in Go: one
 static binary per OS, with no runtime to install. The protocol is described in
-[docs/agent-protocol.md](../../docs/agent-protocol.md).
+the MuninnWard agent protocol docs.
 
 | Path | Contents |
 | --- | --- |
@@ -32,7 +32,7 @@ To add an OS, create a package that implements `platform.Platform` and select it
 
 The platform shows the install command for its current release, with all values filled in.
 For the form of the command on each OS, see "Releases and updates" in
-[docs/agent-protocol.md](../../docs/agent-protocol.md).
+the MuninnWard agent protocol docs.
 
 - **New agent (Create agent in a project):**
   - Linux: `sudo MUNINNWARD_INSTALL_TOKEN=… docker run … ghcr.io/munninward/get-agent:<version> install --org … --agent-id … --gateway …`
@@ -52,10 +52,10 @@ with the key built into it, and rolls back by itself if the new version does not
 
 ## Releasing
 
-1. Raise `VERSION` (for example `0.4.0`), and `BUNDLED_AGENT_VERSION` in
-   `apps/backend/src/modules/host-agents/releases.ts` to match.
-2. Merge, then push the tag `agent-v0.4.0`. The `agent-release` workflow builds, signs and
-   publishes the release (see docs/agent-protocol.md).
+1. Raise `VERSION` (for example `0.4.0`), and `BUNDLED_AGENT_VERSION` in the MuninnWard backend
+   (`apps/backend/src/modules/host-agents/releases.ts`) to match.
+2. Merge, then push the tag `agent-v0.4.0`. The `Agent release` workflow (`.github/workflows/release.yml`)
+   builds, signs and publishes the GitHub release and `ghcr.io/munninward/get-agent:<version>`.
 3. Deploy the backend. Its install commands and **Update** button then offer the new version.
 
 One-time setup: create the release key with `go run ./cmd/release-manifest -keygen`. Store the
@@ -77,3 +77,13 @@ docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 golang:1.25-alpine \
 To regenerate the protocol fixture after changing the gateway's signing, see
 `internal/protocol/testdata/config_fixture.json`. It is produced with the backend's
 `loadConfigSigner`, `configSignaturePayload` and `canonicalJson`.
+
+The release workflow needs the secret `AGENT_RELEASE_SIGNING_KEY` and the variable `AGENT_RELEASE_PUBLIC_KEY` on this
+repository (create the pair with `go run ./cmd/release-manifest -keygen`). The same public key goes into the
+backend as `AGENT_RELEASE_PUBLIC_KEY`.
+
+## License
+
+[PolyForm Internal Use License 1.0.0](LICENSE.md). You may download, use and modify the agent for the internal
+operations of you and your company. You may not distribute, sell or sublicense it, or modified versions of it.
+The software comes as is, without warranty, and the licensor is not liable for how it is used.

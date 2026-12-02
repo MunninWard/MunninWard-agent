@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/release"
+	"github.com/MunninWard/MunninWard-agent/internal/release"
 )
 
 type fixture struct {

@@ -11,8 +11,8 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logs"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
 )
 
 // journaldSource follows the systemd journal through journalctl (no cgo, works with every

@@ -9,7 +9,7 @@ import (
 
 	"fmt"
 
-	"github.com/MunninWard/MuninnWard/apps/munninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 )
 
 // StateStore keeps how far each source has read (journald cursor, file offsets) in one small
