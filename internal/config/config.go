@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 )
 
@@ -60,6 +61,12 @@ type Config struct {
 		Enabled     bool        `json:"enabled"`
 		MinSeverity string      `json:"minSeverity"`
 		Sources     []LogSource `json:"sources"`
+		// Profile names the profile the user chose in the platform. The agent only uses the
+		// concrete fields; the name is kept so it can be shown and logged.
+		Profile string `json:"profile,omitempty"`
+		// Rules refine MinSeverity per kind of log line (first match wins). Agents before 0.4.0
+		// ignore them.
+		Rules []logs.Rule `json:"rules,omitempty"`
 	} `json:"logs"`
 	Monitoring struct {
 		CPU         Sustained `json:"cpu"`
@@ -119,6 +126,12 @@ func Verify(signingKey, agentID string, signed Signed) (Config, error) {
 	}
 	if cfg.SchemaVersion != SchemaVersion {
 		return Config{}, fmt.Errorf("configuration schema %d is not supported by this agent version", cfg.SchemaVersion)
+	}
+	// The filter is verified here, on the machine: an invalid one is refused as a whole.
+	if cfg.Logs.Enabled {
+		if err := logs.ValidateRules(cfg.Logs.MinSeverity, cfg.Logs.Rules); err != nil {
+			return Config{}, fmt.Errorf("log settings: %w", err)
+		}
 	}
 	return cfg, nil
 }

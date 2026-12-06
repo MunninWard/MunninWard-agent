@@ -18,8 +18,10 @@ const (
 	sourceRatePerSecond = 100
 	sourceRateBurst     = 500
 	summaryInterval     = 10 * time.Second
-	sourceRestartMin    = 5 * time.Second
-	sourceRestartMax    = 5 * time.Minute
+	// How often a source reports what its filter left out.
+	filteredInterval = 5 * time.Minute
+	sourceRestartMin = 5 * time.Second
+	sourceRestartMax = 5 * time.Minute
 	// A failing source is reported at most this often.
 	sourceFailureReport = time.Hour
 )
@@ -79,7 +81,7 @@ func (a *Agent) runSources(ctx context.Context, changed <-chan struct{}) bool {
 				defer wg.Done()
 				defer logging.Recover("log source " + spec.Type)
 				logging.Supervise(runCtx, "log source "+spec.Type, panicRestartDelay, func(ctx context.Context) {
-					a.runSource(ctx, spec, cfg.Logs.MinSeverity)
+					a.runSource(ctx, spec, cfg.Logs.MinSeverity, cfg.Logs.Rules)
 				})
 			}(spec)
 		}
@@ -94,8 +96,15 @@ func (a *Agent) runSources(ctx context.Context, changed <-chan struct{}) bool {
 
 // runSource keeps one source running: filtered by severity, limited in rate, restarted with
 // backoff when it fails.
-func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverity string) {
-	source, err := a.Platform.LogSource(spec, minSeverity, a.logState)
+func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverity string, rules []logs.Rule) {
+	filter, err := logs.NewRuleSet(minSeverity, rules)
+	if err != nil {
+		a.agentEvent("agent.logs.source_failed", "warning",
+			fmt.Sprintf("Log source %s cannot be used: %v", spec.Type, err), map[string]any{"type": spec.Type})
+		return
+	}
+	// The source reads from the lowest severity any rule accepts; the filter decides per line.
+	source, err := a.Platform.LogSource(spec, filter.Floor(), a.logState)
 	if err != nil {
 		if errors.Is(err, platform.ErrNotSupported) {
 			a.Logger.Warn("log source not supported here", "type", spec.Type)
@@ -107,7 +116,7 @@ func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverit
 	}
 	limiter := logs.NewLimiter(sourceRatePerSecond, sourceRateBurst)
 	emit := func(event logs.Event) {
-		if !logs.AtLeast(event.Severity, minSeverity) || !limiter.Allow(time.Now()) {
+		if filter.Decide(event) != logs.Send || !limiter.Allow(time.Now()) {
 			if event.Commit != nil {
 				event.Commit() // handled: filtered out or over the limit (counted)
 			}
@@ -117,6 +126,8 @@ func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverit
 	}
 	summaries := time.NewTicker(summaryInterval)
 	defer summaries.Stop()
+	filtered := time.NewTicker(filteredInterval)
+	defer filtered.Stop()
 	go func() {
 		defer logging.Recover("log source summaries " + source.Name())
 		for {
@@ -125,6 +136,10 @@ func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverit
 				return
 			case now := <-summaries.C:
 				if summary, ok := limiter.Summary(source.Name(), now); ok {
+					a.store(summary)
+				}
+			case now := <-filtered.C:
+				if summary, ok := filter.Summary(source.Name(), now); ok {
 					a.store(summary)
 				}
 			}

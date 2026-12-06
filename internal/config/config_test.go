@@ -41,6 +41,11 @@ func TestVerifyAcceptsTheGatewaysSignature(t *testing.T) {
 	if cfg.Monitoring.CPU.Threshold != 90 || cfg.Reporting.MetricsIntervalSec != 30 {
 		t.Fatalf("unexpected config %+v", cfg)
 	}
+	// The log rules the gateway signed are decoded exactly as sent.
+	if len(cfg.Logs.Rules) != 2 || cfg.Logs.Rules[0].MinSeverity != "notice" || !cfg.Logs.Rules[1].Drop ||
+		cfg.Logs.Rules[1].Match["message"].Contains[0] != `å <x> & "y"` {
+		t.Fatalf("unexpected rules %+v", cfg.Logs.Rules)
+	}
 
 	// The same configuration for another agent or version is not accepted.
 	if _, err := Verify(f.ConfigSigningKey, "other-agent", signed); !errors.Is(err, ErrBadSignature) {
@@ -69,5 +74,47 @@ func TestVerifyRejectsTamperingAndForeignKeys(t *testing.T) {
 	other, _, _ := ed25519.GenerateKey(rand.Reader)
 	if _, err := Verify(base64.RawURLEncoding.EncodeToString(other), "a1", signed); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("foreign key accepted: %v", err)
+	}
+}
+
+func signedConfig(t *testing.T, raw string) (string, Signed) {
+	t.Helper()
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	body := json.RawMessage(raw)
+	text, err := protocol.ConfigSignaturePayload("a1", 1, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(public),
+		Signed{Version: 1, Raw: body, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, []byte(text)))}
+}
+
+func TestVerifyReadsLogRulesAndRefusesInvalidOnes(t *testing.T) {
+	good := `{"schemaVersion":1,"logs":{"enabled":true,"minSeverity":"critical","profile":"recommended","sources":[],` +
+		`"rules":[{"match":{"process":{"equals":["sshd"]}},"minSeverity":"notice"}]}}`
+	key, signed := signedConfig(t, good)
+	cfg, err := Verify(key, "a1", signed)
+	if err != nil {
+		t.Fatalf("valid rules refused: %v", err)
+	}
+	if cfg.Logs.Profile != "recommended" || len(cfg.Logs.Rules) != 1 || cfg.Logs.Rules[0].MinSeverity != "notice" {
+		t.Fatalf("rules not decoded: %+v", cfg.Logs)
+	}
+
+	for name, raw := range map[string]string{
+		"unknown field":   `{"schemaVersion":1,"logs":{"enabled":true,"minSeverity":"info","sources":[],"rules":[{"match":{"pid":{"equals":["1"]}},"drop":true}]}}`,
+		"no action":       `{"schemaVersion":1,"logs":{"enabled":true,"minSeverity":"info","sources":[],"rules":[{"match":{"process":{"equals":["a"]}}}]}}`,
+		"unknown minimum": `{"schemaVersion":1,"logs":{"enabled":true,"minSeverity":"loud","sources":[]}}`,
+	} {
+		key, signed := signedConfig(t, raw)
+		if _, err := Verify(key, "a1", signed); err == nil {
+			t.Errorf("%s: invalid log settings accepted", name)
+		}
+	}
+
+	// A configuration from before rules existed still verifies (and logs stay off when disabled).
+	key, signed = signedConfig(t, `{"schemaVersion":1,"logs":{"enabled":false,"minSeverity":"","sources":[]}}`)
+	if _, err := Verify(key, "a1", signed); err != nil {
+		t.Fatalf("disabled logs should not be validated: %v", err)
 	}
 }
