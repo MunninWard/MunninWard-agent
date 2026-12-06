@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,8 +84,8 @@ func decodeBuffered(t *testing.T, a *Agent) []map[string]any {
 }
 
 func TestSourceSendsOnlyWhatTheFilterAcceptsAndCommitsEverything(t *testing.T) {
-	committed := 0
-	commit := func() { committed++ }
+	var committed atomic.Int32
+	commit := func() { committed.Add(1) }
 	events := []logs.Event{
 		{Time: time.Now(), Severity: "error", Category: "system", Message: "noise", Fields: map[string]any{"process": "mdworker"}, Commit: commit},
 		{Time: time.Now(), Severity: "notice", Category: "system", Message: "Accepted publickey", Fields: map[string]any{"process": "sshd"}, Commit: commit},
@@ -104,10 +105,10 @@ func TestSourceSendsOnlyWhatTheFilterAcceptsAndCommitsEverything(t *testing.T) {
 	}()
 	<-p.started
 	deadline := time.After(5 * time.Second)
-	for committed < len(events) {
+	for int(committed.Load()) < len(events) {
 		select {
 		case <-deadline:
-			t.Fatalf("only %d of %d events were handled", committed, len(events))
+			t.Fatalf("only %d of %d events were handled", committed.Load(), len(events))
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
