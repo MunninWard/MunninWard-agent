@@ -79,12 +79,15 @@ func TestSystemdUnit(t *testing.T) {
 }
 
 func TestParseJournalLine(t *testing.T) {
-	entry, ok := parseJournalLine([]byte(`{"__CURSOR":"s=abc;i=1","__REALTIME_TIMESTAMP":"1764590400000000","PRIORITY":"3","MESSAGE":"Failed password for root","_SYSTEMD_UNIT":"ssh.service","SYSLOG_IDENTIFIER":"sshd","_PID":"42"}`))
+	entry, ok := parseJournalLine([]byte(`{"__CURSOR":"s=abc;i=1","__REALTIME_TIMESTAMP":"1764590400000000","PRIORITY":"3","MESSAGE":"Failed password for root","_SYSTEMD_UNIT":"ssh.service","SYSLOG_IDENTIFIER":"sshd","_PID":"42","_COMM":"sshd","_UID":"0","_EXE":"/usr/sbin/sshd"}`))
 	if !ok || entry.Cursor != "s=abc;i=1" || entry.Message != "Failed password for root" || entry.Unit != "ssh.service" {
 		t.Fatalf("entry %+v", entry)
 	}
 	if journalSeverity(entry.Priority) != "error" || entry.Time.Unix() != 1764590400 {
 		t.Fatalf("severity/time %+v", entry)
+	}
+	if sender := entry.sender(); sender["comm"] != "sshd" || sender["uid"] != "0" || sender["exe"] != "/usr/sbin/sshd" {
+		t.Fatalf("sender %+v", sender)
 	}
 	binary, ok := parseJournalLine([]byte(`{"__CURSOR":"c","MESSAGE":[104,105]}`))
 	if !ok || binary.Message != "hi" || journalSeverity(binary.Priority) != "info" {

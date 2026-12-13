@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 )
 
 // eventRecord is the part of an Event Log record (EvtRender as XML) the agent reports.
@@ -18,7 +20,18 @@ type eventRecord struct {
 	Channel  string
 	Computer string
 	Data     []string
+	// Winlog holds the named values the platform reads (winlogFields).
+	Winlog map[string]string
 }
+
+// winlogFields are the only event data values sent as fields. Other values, such as who performed
+// an action, stay in the message text.
+var winlogFields = map[string]bool{
+	"TargetUserName": true, "TargetDomainName": true, "MemberSid": true, "IpAddress": true,
+	"IpPort": true, "LogonType": true, "Status": true, "SubStatus": true, "ServiceName": true,
+}
+
+const maxWinlogValue = 256
 
 type eventXML struct {
 	System struct {
@@ -70,12 +83,43 @@ func parseEventXML(text string) (eventRecord, error) {
 		if value == "" {
 			continue
 		}
+		record.keep(data.Name, value)
 		if data.Name != "" {
 			value = data.Name + "=" + value
 		}
 		record.Data = append(record.Data, value)
 	}
 	return record, nil
+}
+
+// keep remembers a value the platform reads; "-" is how Windows writes "none".
+func (r *eventRecord) keep(name, value string) {
+	defer logging.Recover("windows event data")
+	if !winlogFields[name] || value == "-" || len(value) > maxWinlogValue {
+		return
+	}
+	if r.Winlog == nil {
+		r.Winlog = map[string]string{}
+	}
+	r.Winlog[name] = value
+}
+
+// routineLogon reports the successful logons every Windows machine makes all the time: services,
+// the system itself, computer accounts and the window manager's accounts.
+func (r eventRecord) routineLogon() (routine bool) {
+	defer logging.Recover("windows routine logon")
+	if r.Channel != "Security" || r.EventID != 4624 {
+		return false
+	}
+	switch r.Winlog["LogonType"] {
+	case "0", "5":
+		return true
+	}
+	switch r.Winlog["TargetDomainName"] {
+	case "Window Manager", "Font Driver Host":
+		return true
+	}
+	return strings.HasSuffix(r.Winlog["TargetUserName"], "$")
 }
 
 const (

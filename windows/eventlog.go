@@ -219,6 +219,15 @@ func (s *eventLogSource) emitEvent(handle, bookmark evtHandle, emit func(logs.Ev
 	if message == "" {
 		message = record.fallbackMessage()
 	}
+	fields := map[string]any{
+		"channel":  record.Channel,
+		"provider": record.Provider,
+		"eventId":  record.EventID,
+		"level":    record.Level,
+	}
+	if len(record.Winlog) > 0 {
+		fields["winlog"] = map[string]any{"data": record.Winlog}
+	}
 	committed := false
 	emit(logs.Event{
 		Time:     record.Time,
@@ -226,12 +235,8 @@ func (s *eventLogSource) emitEvent(handle, bookmark evtHandle, emit func(logs.Ev
 		Category: "system",
 		Message:  message,
 		Origin:   "eventlog:" + record.Channel,
-		Fields: map[string]any{
-			"channel":  record.Channel,
-			"provider": record.Provider,
-			"eventId":  record.EventID,
-			"level":    record.Level,
-		},
+		Fields:   fields,
+		Routine:  record.routineLogon(),
 		Commit: func() {
 			committed = true
 			_, _, _ = procEvtUpdateBookmark.Call(uintptr(bookmark), uintptr(handle))

@@ -16,6 +16,11 @@ type journalEntry struct {
 	Unit       string
 	Identifier string
 	PID        string
+	// Set by journald itself (the sender cannot choose them): the platform uses them to tell a
+	// line the program wrote from one somebody else wrote under its name.
+	Comm string
+	UID  string
+	Exe  string
 }
 
 // parseJournalLine decodes a journalctl JSON line. MESSAGE may be a string or, for non-UTF-8
@@ -37,6 +42,9 @@ func parseJournalLine(line []byte) (journalEntry, bool) {
 		Unit:       str("_SYSTEMD_UNIT"),
 		Identifier: str("SYSLOG_IDENTIFIER"),
 		PID:        str("_PID"),
+		Comm:       str("_COMM"),
+		UID:        str("_UID"),
+		Exe:        str("_EXE"),
 		Priority:   6,
 	}
 	if entry.Cursor == "" {
@@ -63,6 +71,18 @@ func parseJournalLine(line []byte) (journalEntry, bool) {
 		}
 	}
 	return entry, true
+}
+
+// sender is what journald knows about the process behind the line (only what it could read: a
+// process that already exited has no executable).
+func (e journalEntry) sender() map[string]any {
+	sender := map[string]any{}
+	for key, value := range map[string]string{"comm": e.Comm, "uid": e.UID, "exe": e.Exe} {
+		if value != "" {
+			sender[key] = value
+		}
+	}
+	return sender
 }
 
 // journalSeverity maps syslog priorities (0 emerg .. 7 debug) to platform severities.

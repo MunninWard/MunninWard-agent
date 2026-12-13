@@ -208,7 +208,11 @@ func (s *RuleSet) Floor() string {
 func (s *RuleSet) Decide(event Event) Verdict {
 	verdict := Send
 	minimum := s.minSeverity
-	for _, rule := range s.rules {
+	rules := s.rules
+	if event.Routine && s.minSeverity != "debug" {
+		verdict, rules = Dropped, nil
+	}
+	for _, rule := range rules {
 		if !rule.matches(event) {
 			continue
 		}

@@ -17,7 +17,10 @@ const (
 	// Per log source: lines per second, and the burst allowed above it.
 	sourceRatePerSecond = 100
 	sourceRateBurst     = 500
-	summaryInterval     = 10 * time.Second
+	// Successful logins are counted apart from the other lines.
+	loginRatePerSecond = 50
+	loginRateBurst     = 250
+	summaryInterval    = 10 * time.Second
 	// How often a source reports what its filter left out.
 	filteredInterval = 5 * time.Minute
 	sourceRestartMin = 5 * time.Second
@@ -115,8 +118,13 @@ func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverit
 		return
 	}
 	limiter := logs.NewLimiter(sourceRatePerSecond, sourceRateBurst)
+	logins := logs.NewLimiter(loginRatePerSecond, loginRateBurst)
 	emit := func(event logs.Event) {
-		if filter.Decide(event) != logs.Send || !limiter.Allow(time.Now()) {
+		limit := limiter
+		if logs.SuccessfulLogin(event) {
+			limit = logins
+		}
+		if filter.Decide(event) != logs.Send || !limit.Allow(time.Now()) {
 			if event.Commit != nil {
 				event.Commit() // handled: filtered out or over the limit (counted)
 			}
@@ -135,8 +143,10 @@ func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverit
 			case <-ctx.Done():
 				return
 			case now := <-summaries.C:
-				if summary, ok := limiter.Summary(source.Name(), now); ok {
-					a.store(summary)
+				for _, limit := range []*logs.Limiter{limiter, logins} {
+					if summary, ok := limit.Summary(source.Name(), now); ok {
+						a.store(summary)
+					}
 				}
 			case now := <-filtered.C:
 				if summary, ok := filter.Summary(source.Name(), now); ok {

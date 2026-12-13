@@ -46,3 +46,34 @@ func TestEventQuery(t *testing.T) {
 		t.Fatal("verbose queries should read everything")
 	}
 }
+
+func TestNamedEventData(t *testing.T) {
+	xml := strings.Replace(failedLogon, "<Data Name='TargetUserName'>admin</Data>",
+		"<Data Name='TargetUserName'>admin</Data><Data Name='SubjectUserName'>bob</Data>"+
+			"<Data Name='IpAddress'>203.0.113.7</Data><Data Name='IpPort'>-</Data>", 1)
+	record, err := parseEventXML(xml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(record.Winlog) != 2 || record.Winlog["TargetUserName"] != "admin" || record.Winlog["IpAddress"] != "203.0.113.7" {
+		t.Fatalf("winlog %+v", record.Winlog)
+	}
+}
+
+func TestRoutineLogons(t *testing.T) {
+	logon := func(data map[string]string) eventRecord {
+		return eventRecord{Channel: "Security", EventID: 4624, Winlog: data}
+	}
+	for name, data := range map[string]map[string]string{
+		"service":        {"LogonType": "5", "TargetUserName": "SYSTEM"},
+		"computer":       {"LogonType": "3", "TargetUserName": "WEB-01$"},
+		"window manager": {"LogonType": "2", "TargetDomainName": "Window Manager"},
+	} {
+		if !logon(data).routineLogon() {
+			t.Errorf("%s: not routine", name)
+		}
+	}
+	if logon(map[string]string{"LogonType": "10", "TargetUserName": "alice"}).routineLogon() {
+		t.Error("a remote desktop logon is not routine")
+	}
+}

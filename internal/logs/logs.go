@@ -46,6 +46,9 @@ type Event struct {
 	Origin string
 	// Fields end up in metadata (never secrets: they come from logs the user chose to send).
 	Fields map[string]any
+	// Routine marks a line the platform has no use for (a service's own logon). It is left out,
+	// and counted, unless everything is collected.
+	Routine bool
 	// Commit is called once the event is in the durable buffer (sources advance their position).
 	Commit func()
 }

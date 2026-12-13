@@ -104,6 +104,9 @@ func (j *journaldSource) Run(ctx context.Context, emit func(logs.Event)) error {
 			if entry.PID != "" {
 				fields["pid"] = entry.PID
 			}
+			if sender := entry.sender(); len(sender) > 0 {
+				fields["journal"] = sender
+			}
 			cursor := entry.Cursor
 			emit(logs.Event{
 				Time:     entry.Time,
