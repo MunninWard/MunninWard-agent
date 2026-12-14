@@ -2,7 +2,7 @@
 // only describes what is there now; the platform compares it with what it saw before.
 //
 // Only what is needed to spot a changed account is collected. Password hashes are never read into
-// a snapshot, and neither are full names, comments or keys.
+// a snapshot, and neither are full names, comments or keys (only the fingerprints of SSH keys).
 package inventory
 
 import (
@@ -55,6 +55,11 @@ type Account struct {
 	Shell  string   `json:"shell,omitempty"`
 	Home   string   `json:"home,omitempty"`
 	Groups []string `json:"groups"`
+	// Privileges are rights beyond the groups, e.g. "sudo: (root) NOPASSWD: ALL", and SSHKeys the
+	// fingerprints of the keys that may sign in as the account. null: could not be read, which the
+	// platform never takes for "none".
+	Privileges []string `json:"privileges"`
+	SSHKeys    []string `json:"sshKeys"`
 }
 
 // Snapshot is every account at one moment.
@@ -70,6 +75,14 @@ type Snapshot struct {
 // Incomplete marks the snapshot as partial and says why.
 func (s *Snapshot) Incomplete(problem string) {
 	s.Complete = false
+	if !slices.Contains(s.Problems, problem) {
+		s.Problems = append(s.Problems, problem)
+	}
+}
+
+// Note names something that could not be read for some accounts, without making the whole
+// snapshot incomplete: their fields are null instead.
+func (s *Snapshot) Note(problem string) {
 	if !slices.Contains(s.Problems, problem) {
 		s.Problems = append(s.Problems, problem)
 	}
@@ -108,6 +121,7 @@ func normalize(snapshot Snapshot) Snapshot {
 		}
 		slices.Sort(groups)
 		account.Groups = slices.Compact(groups)
+		account.Privileges, account.SSHKeys = listed(account.Privileges), listed(account.SSHKeys)
 		if len(account.Groups) > MaxGroups {
 			account.Groups = account.Groups[:MaxGroups]
 			out.Incomplete("too_many_groups")
@@ -131,10 +145,14 @@ func normalize(snapshot Snapshot) Snapshot {
 // clip bounds one text and keeps it valid UTF-8 (a passwd file may hold anything).
 func clip(text string) string {
 	text = strings.ToValidUTF8(text, "�")
-	if len(text) <= maxTextLen {
+	return clipTo(text, maxTextLen)
+}
+
+func clipTo(text string, limit int) string {
+	if len(text) <= limit {
 		return text
 	}
-	cut := maxTextLen
+	cut := limit
 	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--
 	}

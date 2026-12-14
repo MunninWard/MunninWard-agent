@@ -62,6 +62,15 @@ func passwordState(field string) string {
 	}
 }
 
+// groupIDs maps the names in /etc/group to their IDs.
+func groupIDs(group string) map[string]string {
+	ids := map[string]string{}
+	for _, fields := range colonLines(group, 4) {
+		ids[fields[0]] = fields[2]
+	}
+	return ids
+}
+
 // parseAccounts builds the snapshot; today is the number of days since 1970-01-01.
 func parseAccounts(files accountFiles, today int64) inventory.Snapshot {
 	snapshot := inventory.Snapshot{Complete: true}

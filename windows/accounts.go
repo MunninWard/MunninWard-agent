@@ -6,10 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"unsafe"
 
 	syswindows "golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 )
@@ -20,12 +25,21 @@ var (
 	procNetLocalGroupEnum       = netapi32.NewProc("NetLocalGroupEnum")
 	procNetLocalGroupGetMembers = netapi32.NewProc("NetLocalGroupGetMembers")
 	procNetAPIBufferFree        = netapi32.NewProc("NetApiBufferFree")
+
+	advapi32                      = syswindows.NewLazySystemDLL("advapi32.dll")
+	procLsaOpenPolicy             = advapi32.NewProc("LsaOpenPolicy")
+	procLsaEnumerateAccountRights = advapi32.NewProc("LsaEnumerateAccountRights")
+	procLsaFreeMemory             = advapi32.NewProc("LsaFreeMemory")
+	procLsaClose                  = advapi32.NewProc("LsaClose")
+	procLsaNtStatusToWinError     = advapi32.NewProc("LsaNtStatusToWinError")
 )
 
 const (
 	filterNormalAccount = 0x0002
 	maxPreferredLength  = 0xFFFFFFFF
 	errorMoreData       = 234
+	policyLookupNames   = 0x00000800
+	profileList         = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`
 )
 
 // userInfo1 and the structures below mirror the Windows network management API.
@@ -163,6 +177,92 @@ func localGroups(snapshot *inventory.Snapshot) ([]localGroup, error) {
 	return groups, nil
 }
 
+type lsaObjectAttributes struct {
+	length             uint32
+	rootDirectory      uintptr
+	objectName         uintptr
+	attributes         uint32
+	securityDescriptor uintptr
+	securityQOS        uintptr
+}
+
+func lsaError(name string, status uintptr) error {
+	code, _, _ := procLsaNtStatusToWinError.Call(status)
+	return fmt.Errorf("%s: %w", name, syscall.Errno(code))
+}
+
+// accountRights returns a function that lists the rights assigned to a SID, and one that closes
+// the policy it reads them from.
+func accountRights() (func(sid string) ([]string, error), func(), error) {
+	attributes := lsaObjectAttributes{}
+	attributes.length = uint32(unsafe.Sizeof(attributes))
+	var policy uintptr
+	status, _, _ := procLsaOpenPolicy.Call(0, uintptr(unsafe.Pointer(&attributes)), policyLookupNames,
+		uintptr(unsafe.Pointer(&policy)))
+	if status != 0 {
+		return nil, nil, lsaError("LsaOpenPolicy", status)
+	}
+	cache := map[string][]string{}
+	rights := func(text string) ([]string, error) {
+		if found, ok := cache[text]; ok {
+			return found, nil
+		}
+		sid, err := syswindows.StringToSid(text)
+		if err != nil {
+			return nil, fmt.Errorf("read a SID: %w", err)
+		}
+		var list *syswindows.NTUnicodeString
+		var count uint32
+		status, _, _ := procLsaEnumerateAccountRights.Call(policy, uintptr(unsafe.Pointer(sid)),
+			uintptr(unsafe.Pointer(&list)), uintptr(unsafe.Pointer(&count)))
+		out := []string{}
+		if status != 0 {
+			code, _, _ := procLsaNtStatusToWinError.Call(status)
+			// A SID without any assigned right has no entry at all.
+			if syscall.Errno(code) != syswindows.ERROR_FILE_NOT_FOUND {
+				return nil, lsaError("LsaEnumerateAccountRights", status)
+			}
+		} else if list != nil {
+			for _, entry := range unsafe.Slice(list, count) {
+				out = append(out, entry.String())
+			}
+			_, _, _ = procLsaFreeMemory.Call(uintptr(unsafe.Pointer(list)))
+		}
+		cache[text] = out
+		return out, nil
+	}
+	return rights, func() { _, _, _ = procLsaClose.Call(policy) }, nil
+}
+
+// profileKeys reads the authorized_keys in an account's profile folder; an account that has never
+// signed in has none.
+func profileKeys(sid string) ([]string, bool) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, profileList+sid, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return []string{}, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = key.Close() }()
+	folder, _, err := key.GetStringValue("ProfileImagePath")
+	if err != nil {
+		return nil, false
+	}
+	if expanded, err := registry.ExpandString(folder); err == nil {
+		folder = expanded
+	}
+	return inventory.ReadKeys(filepath.Join(folder, ".ssh", "authorized_keys"))
+}
+
+func administratorKeys() ([]string, bool) {
+	data := os.Getenv("ProgramData")
+	if data == "" {
+		data = `C:\ProgramData`
+	}
+	return inventory.ReadKeys(filepath.Join(data, "ssh", "administrators_authorized_keys"))
+}
+
 // Accounts lists the local users, and the members of the local groups (which decide who is an
 // administrator).
 func (p *Platform) Accounts(context.Context) (inventory.Snapshot, error) {
@@ -180,6 +280,19 @@ func (p *Platform) Accounts(context.Context) (inventory.Snapshot, error) {
 		collected.Incomplete("groups_unreadable")
 	}
 	snapshot := buildAccounts(users, groups)
+	sources := rightsSources{keys: profileKeys, adminKeys: administratorKeys}
+	rights, closePolicy, rightsErr := accountRights()
+	if rightsErr == nil {
+		defer closePolicy()
+		sources.rights = rights
+	} else {
+		sources.rights = func(string) ([]string, error) { return nil, rightsErr }
+	}
+	// Without all group members, rights that come through a group would seem to be gone.
+	groupsKnown := !slices.ContainsFunc(collected.Problems, func(problem string) bool {
+		return strings.HasPrefix(problem, "group")
+	})
+	addRights(&snapshot, groups, groupsKnown, sources)
 	for _, problem := range collected.Problems {
 		snapshot.Incomplete(problem)
 	}

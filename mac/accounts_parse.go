@@ -72,6 +72,15 @@ func parseRecords(data []byte) ([]record, error) {
 	return records, nil
 }
 
+// groupIDs maps group names to their IDs.
+func groupIDs(groups []record) map[string]string {
+	ids := map[string]string{}
+	for _, group := range groups {
+		ids[group.first("RecordName")] = group.first("PrimaryGroupID")
+	}
+	return ids
+}
+
 // buildAccounts turns the user and group records into a snapshot.
 func buildAccounts(users, groups []record) inventory.Snapshot {
 	snapshot := inventory.Snapshot{Complete: true}

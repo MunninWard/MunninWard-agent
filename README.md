@@ -73,6 +73,17 @@ snapshot when something changed, and once a day. The platform compares it with w
 | Disabled, password state (never the hash) | `/etc/shadow` | account flags | authentication authority |
 | Shell, home directory | yes | home directory | yes |
 
+From 0.5.2 each account also lists what it may do beyond its groups:
+
+| Per account | Linux and macOS | Windows |
+|---|---|---|
+| Privileges | what `/etc/sudoers` and the files it includes grant | notable privileges and remote sign-in rights, own and through groups |
+| SSH keys | `authorized_keys` files (also those `sshd_config` names) | the profile's `authorized_keys`, and `administrators_authorized_keys` |
+
+A sudo rule that lets an account run every command as root makes it an administrator. Of an SSH key
+only the type and SHA-256 fingerprint are sent, never the key or its comment. What cannot be read is
+sent as unknown, so the platform does not take it for removed.
+
 On a domain member only local accounts are listed, plus domain accounts that are members of the
 local Administrators group. Full names, comments, password hashes and keys are not collected.
 Snapshots are signed with the agent key, and changed ones wait on disk (at most 50) while the

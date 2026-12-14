@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"time"
 
@@ -25,6 +26,23 @@ func readRecords(ctx context.Context, path string, attributes ...string) ([]reco
 	return parseRecords(output)
 }
 
+var machineFiles = inventory.ConfigFiles{
+	Read: os.ReadFile,
+	List: func(dir string) ([]string, error) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		var names []string
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				names = append(names, entry.Name())
+			}
+		}
+		return names, nil
+	},
+}
+
 // Accounts lists the local accounts from the directory service of this machine (".").
 func (p *Platform) Accounts(ctx context.Context) (inventory.Snapshot, error) {
 	users, err := readRecords(ctx, "/Users", "RecordName", "UniqueID", "PrimaryGroupID", "UserShell", "NFSHomeDirectory", "AuthenticationAuthority")
@@ -36,8 +54,14 @@ func (p *Platform) Accounts(ctx context.Context) (inventory.Snapshot, error) {
 	}
 	groups, groupsErr := readRecords(ctx, "/Groups", "RecordName", "PrimaryGroupID", "GroupMembership")
 	snapshot := buildAccounts(users, groups)
+	rights := inventory.UnixSources{
+		Files: machineFiles, Sudoers: "/etc/sudoers", SshdConfig: "/etc/ssh/sshd_config", Keys: inventory.ReadKeys,
+	}
 	if groupsErr != nil {
 		snapshot.Incomplete("groups_unreadable")
+	} else {
+		rights.GroupIDs = groupIDs(groups)
 	}
+	inventory.AddUnixRights(&snapshot, rights)
 	return snapshot, nil
 }
