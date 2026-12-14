@@ -1,0 +1,43 @@
+//go:build darwin
+
+package mac
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"time"
+
+	"github.com/MunninWard/MunninWard-agent/internal/inventory"
+)
+
+const dsclTimeout = 30 * time.Second
+
+func readRecords(ctx context.Context, path string, attributes ...string) ([]record, error) {
+	ctx, cancel := context.WithTimeout(ctx, dsclTimeout)
+	defer cancel()
+	arguments := append([]string{"-plist", ".", "-readall", path}, attributes...)
+	output, err := exec.CommandContext(ctx, "/usr/bin/dscl", arguments...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("dscl %s: %w", path, err)
+	}
+	return parseRecords(output)
+}
+
+// Accounts lists the local accounts from the directory service of this machine (".").
+func (p *Platform) Accounts(ctx context.Context) (inventory.Snapshot, error) {
+	users, err := readRecords(ctx, "/Users", "RecordName", "UniqueID", "PrimaryGroupID", "UserShell", "NFSHomeDirectory", "AuthenticationAuthority")
+	if err != nil {
+		return inventory.Snapshot{}, fmt.Errorf("list users: %w", err)
+	}
+	if len(users) == 0 {
+		return inventory.Snapshot{}, errors.New("list users: the directory returned none")
+	}
+	groups, groupsErr := readRecords(ctx, "/Groups", "RecordName", "PrimaryGroupID", "GroupMembership")
+	snapshot := buildAccounts(users, groups)
+	if groupsErr != nil {
+		snapshot.Incomplete("groups_unreadable")
+	}
+	return snapshot, nil
+}

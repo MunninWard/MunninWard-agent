@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 )
@@ -49,4 +50,9 @@ type ServiceRunner interface {
 // Unix uses file modes).
 type StateSecurer interface {
 	SecureStateDir() error
+}
+
+// AccountLister is implemented where the agent can list the machine's user accounts.
+type AccountLister interface {
+	Accounts(ctx context.Context) (inventory.Snapshot, error)
 }
