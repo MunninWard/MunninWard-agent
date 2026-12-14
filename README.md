@@ -59,6 +59,22 @@ the MuninnWard agent protocol docs.
 An agent installed before modes existed becomes `dev` if it connects over `ws://` today (so an
 update does not cut it off), otherwise `prod`. To move it to `prod`, install it again.
 
+### Account inventory
+
+The agent looks at the machine's local accounts every minute (settable in the platform) and sends a
+snapshot when something changed, and once a day. The platform compares it with what it saw before.
+
+| Per account | Linux | Windows | macOS |
+|---|---|---|---|
+| ID, name, type, groups, administrator | `/etc/passwd`, `/etc/group` | local users and groups | `dscl` |
+| Disabled, password state (never the hash) | `/etc/shadow` | account flags | authentication authority |
+| Shell, home directory | yes | home directory | yes |
+
+On a domain member only local accounts are listed, plus domain accounts that are members of the
+local Administrators group. Full names, comments, password hashes and keys are not collected.
+Snapshots are signed with the agent key, and changed ones wait on disk (at most 50) while the
+platform cannot be reached.
+
 Updates are manual: **Update to X** on the agent's page. The agent verifies the signed release
 with the key built into it, and rolls back by itself if the new version does not come up.
 

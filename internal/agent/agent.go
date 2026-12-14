@@ -20,6 +20,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/buffer"
 	"github.com/MunninWard/MunninWard-agent/internal/config"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
+	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
@@ -68,6 +69,9 @@ type Agent struct {
 
 	hostname string
 	logState *logs.StateStore
+	// inventory holds account snapshots until the platform has them.
+	inventory           *inventory.Queue
+	pauseInventoryUntil time.Time
 
 	mu         sync.Mutex
 	cfg        config.Config
@@ -130,6 +134,11 @@ func (a *Agent) Run(parent context.Context) error {
 		return fmt.Errorf("open log state: %w", err)
 	}
 	a.loadCachedConfig()
+	a.inventory, err = inventory.OpenQueue(a.Store, a.state.AgentID)
+	if err != nil {
+		// The queue starts empty; the next collection sends the current accounts again.
+		a.Logger.Error("could not read the account snapshot queue", "err", err)
+	}
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
 	a.warnAboutMode()
 
@@ -142,6 +151,7 @@ func (a *Agent) Run(parent context.Context) error {
 	// The loops start over after a panic (logged with its stack) instead of ending the agent.
 	go logging.Supervise(ctx, "sample loop", panicRestartDelay, a.sampleLoop)
 	go logging.Supervise(ctx, "collect loop", panicRestartDelay, a.collectLoop)
+	go logging.Supervise(ctx, "inventory loop", panicRestartDelay, a.inventoryLoop)
 	err = a.connectLoop(ctx)
 	if cause := context.Cause(ctx); errors.Is(cause, update.ErrRestart) && parent.Err() == nil {
 		return cause

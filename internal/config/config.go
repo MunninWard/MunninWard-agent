@@ -45,6 +45,12 @@ type Toggle struct {
 	Enabled bool `json:"enabled"`
 }
 
+// Inventory is the account inventory. Settings from before 0.5.1 do not have it.
+type Inventory struct {
+	Enabled     bool `json:"enabled"`
+	IntervalSec int  `json:"intervalSec"`
+}
+
 type LogSource struct {
 	Type    string `json:"type"`
 	Enabled bool   `json:"enabled"`
@@ -77,6 +83,20 @@ type Config struct {
 		Load        Optional  `json:"load"`
 		Temperature Optional  `json:"temperature"`
 	} `json:"monitoring"`
+	Inventory *Inventory `json:"inventory,omitempty"`
+}
+
+// InventorySettings says whether the accounts are collected and how often (10 s to 1 h). Without
+// a setting they are, every minute.
+func (c Config) InventorySettings() (bool, time.Duration) {
+	if c.Inventory == nil {
+		return true, time.Minute
+	}
+	seconds := c.Inventory.IntervalSec
+	if seconds <= 0 {
+		seconds = 60
+	}
+	return c.Inventory.Enabled, time.Duration(min(max(seconds, 10), 3600)) * time.Second
 }
 
 // MetricsInterval is how often performance values are collected (at least 10 s).

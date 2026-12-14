@@ -38,6 +38,8 @@ const (
 	MaxAccounts = 2000
 	MaxGroups   = 200
 	maxTextLen  = 256
+	// Well below the gateway's message limit (1 MiB), also once quoted inside the message.
+	maxBytes = 640 << 10
 )
 
 // Account is one user account.
@@ -77,9 +79,16 @@ func (s *Snapshot) Incomplete(problem string) {
 // with its SHA-256, so two collections of the same accounts give the same hash.
 func Encode(snapshot Snapshot) (data []byte, hash string, err error) {
 	normalized := normalize(snapshot)
-	data, err = json.Marshal(normalized)
-	if err != nil {
-		return nil, "", fmt.Errorf("encode account snapshot: %w", err)
+	for {
+		data, err = json.Marshal(normalized)
+		if err != nil {
+			return nil, "", fmt.Errorf("encode account snapshot: %w", err)
+		}
+		if len(data) <= maxBytes || len(normalized.Accounts) == 0 {
+			break
+		}
+		normalized.Accounts = normalized.Accounts[:len(normalized.Accounts)*3/4]
+		normalized.Incomplete("too_large")
 	}
 	sum := sha256.Sum256(data)
 	return data, hex.EncodeToString(sum[:]), nil

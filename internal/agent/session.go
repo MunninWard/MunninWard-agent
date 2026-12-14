@@ -179,6 +179,9 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	flush := time.NewTicker(flushInterval)
 	defer flush.Stop()
 	inflight := false
+	// When the snapshot that waits for an answer was sent (zero: none).
+	var inventorySentAt time.Time
+	inventorySupported := slices.Contains(ok.Features, protocol.FeatureInventory)
 
 	sendHeartbeat := func() error {
 		_, applied := a.Config()
@@ -259,6 +262,11 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			if err := flushBuffer(); err != nil {
 				return true, err
 			}
+			if inventorySupported {
+				if err := a.sendInventory(ctx, conn, &inventorySentAt); err != nil {
+					return true, err
+				}
+			}
 		case result := <-a.updateDone:
 			if err := a.finishUpdate(ctx, conn, result); err != nil {
 				return true, err
@@ -268,6 +276,17 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 				if err := a.startKeyRotation(ctx, conn, h.Nonce); err != nil {
 					return true, err
 				}
+				continue
+			}
+			if frame.Type == "ack" && a.inventoryReply(frame.ID, nil, &inventorySentAt) {
+				continue
+			}
+			if frame.Type == "error" && strings.HasPrefix(frame.ID, inventoryIDPrefix) {
+				var refused protocol.ErrorMessage
+				if err := json.Unmarshal(frame.Payload, &refused); err != nil {
+					a.Logger.Warn("invalid error frame", "id", frame.ID, "err", err)
+				}
+				a.inventoryReply(frame.ID, &refused, &inventorySentAt)
 				continue
 			}
 			if err := a.handle(ctx, conn, frame, &inflight); err != nil {

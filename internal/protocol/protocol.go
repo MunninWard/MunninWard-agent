@@ -163,6 +163,27 @@ type Status struct {
 	Detail *string `json:"detail"`
 }
 
+// InventorySnapshot is the machine's user accounts at one moment (gateway feature "inventory").
+// Data is the snapshot as JSON and Hash its SHA-256 in hex. The signature (agent key) covers the
+// hash and the order, so a stored snapshot can be shown to come from this agent. The gateway
+// answers "ack" with the frame id, or an error; ErrorInvalidInventory is final.
+type InventorySnapshot struct {
+	Seq          uint64 `json:"seq"`
+	TakenAt      int64  `json:"takenAt"` // Unix milliseconds
+	PreviousHash string `json:"previousHash"`
+	Hash         string `json:"hash"`
+	Data         string `json:"data"`
+	Signature    string `json:"signature"`
+}
+
+// ErrorInvalidInventory is the error code for a snapshot that will never be accepted.
+const ErrorInvalidInventory = "invalid_inventory"
+
+// InventorySignaturePayload is what the agent signs for a snapshot.
+func InventorySignaturePayload(agentID string, s InventorySnapshot) string {
+	return fmt.Sprintf("muninnward-agent-inventory:v%d:%s:%d:%d:%s:%s", Version, agentID, s.Seq, s.TakenAt, s.PreviousHash, s.Hash)
+}
+
 // LogsBatch sends buffered events (threshold alerts, later system logs). The gateway answers
 // "ack" with the frame id once stored, or an error ("not_supported" before phase 4).
 type LogsBatch struct {
