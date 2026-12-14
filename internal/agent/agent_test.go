@@ -50,6 +50,7 @@ type fakeGateway struct {
 	signKey   ed25519.PrivateKey
 	agentID   string
 	received  chan protocol.Envelope
+	features  []string
 	afterAuth func(ctx context.Context, conn *websocket.Conn)
 	// respond answers frames from the agent (e.g. logs.batch) while the test runs.
 	respond func(ctx context.Context, conn *websocket.Conn, frame protocol.Envelope)
@@ -83,7 +84,7 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(protocol.CloseUnauthorized, "authentication failed")
 		return
 	}
-	g.write(ctx, conn, "auth.ok", protocol.AuthOK{AgentID: g.agentID, HeartbeatIntervalSec: 30, ConfigVersion: 2})
+	g.write(ctx, conn, "auth.ok", protocol.AuthOK{AgentID: g.agentID, HeartbeatIntervalSec: 30, ConfigVersion: 2, Features: g.features})
 	raw := json.RawMessage(`{"schemaVersion":1,"reporting":{"metricsIntervalSec":60,"heartbeatIntervalSec":30},"monitoring":{"cpu":{"enabled":true,"threshold":75,"durationSec":60,"cooldownSec":900}}}`)
 	text, _ := protocol.ConfigSignaturePayload(g.agentID, 2, raw)
 	g.write(ctx, conn, "config", protocol.ConfigMessage{Version: 2, Config: raw, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(g.signKey, []byte(text)))})

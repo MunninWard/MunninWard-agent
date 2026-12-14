@@ -45,11 +45,13 @@ var (
 const usage = `MuninnWard monitoring agent
 
 Usage:
-  muninnward-agent install --org ID --agent-id ID --gateway URL (--token TOKEN | --token-stdin) [--no-service]
+  muninnward-agent install --org ID --agent-id ID --gateway URL (--token TOKEN | --token-stdin) [--mode prod|dev] [--no-service]
       Enrol with the single-use install token from the platform and start the service.
       The token can also come from MUNINNWARD_INSTALL_TOKEN.
-  muninnward-agent pair --gateway URL [--no-service]
+  muninnward-agent pair --gateway URL [--mode prod|dev] [--no-service]
       Show a pairing code to enter under "Add existing agent" in a project.
+      The mode is prod unless given (or MUNINNWARD_MODE): prod only uses wss://. dev also
+      allows unencrypted ws:// and is for test installations.
   muninnward-agent run
       Run in the foreground (what the service runs).
   muninnward-agent status
@@ -172,6 +174,7 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	tokenFlag := flags.String("token", "", "single-use install token")
 	tokenStdin := flags.Bool("token-stdin", false, "read the install token from standard input")
 	noService := flags.Bool("no-service", false, "only enrol, do not install the service")
+	modeFlag := modeFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -182,10 +185,16 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	if *agentID == "" || *gateway == "" || token == "" {
 		return errors.New("--agent-id, --gateway and an install token are required")
 	}
-	client, err := enroll.NewClient(*gateway)
+	mode, err := identity.ParseMode(*modeFlag)
+	if err != nil {
+		return err
+	}
+	// Refused here, before the single-use token is sent anywhere.
+	client, err := enroll.NewClient(*gateway, mode)
 	if err != nil {
 		return fmt.Errorf("gateway URL: %w", err)
 	}
+	warnIfDev(mode)
 	key, err := identity.NewKey()
 	if err != nil {
 		return fmt.Errorf("create agent key: %w", err)
@@ -207,7 +216,10 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	if err := secureState(plat); err != nil {
 		return fmt.Errorf("secure state directory: %w", err)
 	}
-	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC()}); err != nil {
+	if err := identity.CheckURL(mode, assigned.ConnectURL); err != nil {
+		return fmt.Errorf("the platform gave an unencrypted agent address: %w", err)
+	}
+	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC(), Mode: mode}); err != nil {
 		return fmt.Errorf("save identity: %w", err)
 	}
 	fmt.Printf("Enrolled agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
@@ -218,16 +230,22 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
 	gateway := flags.String("gateway", "", "agent gateway URL, e.g. wss://agent.example.com")
 	noService := flags.Bool("no-service", false, "only pair, do not install the service")
+	modeFlag := modeFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *gateway == "" {
 		return errors.New("--gateway is required")
 	}
-	client, err := enroll.NewClient(*gateway)
+	mode, err := identity.ParseMode(*modeFlag)
+	if err != nil {
+		return err
+	}
+	client, err := enroll.NewClient(*gateway, mode)
 	if err != nil {
 		return fmt.Errorf("gateway URL: %w", err)
 	}
+	warnIfDev(mode)
 	key, err := identity.NewKey()
 	if err != nil {
 		return fmt.Errorf("create agent key: %w", err)
@@ -251,7 +269,10 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 	if err := secureState(plat); err != nil {
 		return fmt.Errorf("secure state directory: %w", err)
 	}
-	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC()}); err != nil {
+	if err := identity.CheckURL(mode, assigned.ConnectURL); err != nil {
+		return fmt.Errorf("the platform gave an unencrypted agent address: %w", err)
+	}
+	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC(), Mode: mode}); err != nil {
 		return fmt.Errorf("save identity: %w", err)
 	}
 	fmt.Printf("Paired: agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
@@ -283,7 +304,8 @@ func status(ctx context.Context, plat platform.Platform, store identity.Store) e
 	if err != nil {
 		return fmt.Errorf("load identity: %w", err)
 	}
-	out := map[string]any{"identity": state.Identity, "enrolledAt": state.EnrolledAt, "version": version, "stateDir": store.Dir}
+	settled, _ := state.SettleMode()
+	out := map[string]any{"identity": state.Identity, "enrolledAt": state.EnrolledAt, "mode": settled.Mode, "version": version, "stateDir": store.Dir}
 	if sample, err := agent.Snapshot(ctx, plat.Collector()); err == nil {
 		out["sample"] = sample
 	} else {
@@ -312,6 +334,19 @@ func uninstall(plat platform.Platform, store identity.Store, args []string) erro
 		}
 	}
 	return nil
+}
+
+// modeFlag adds --mode, with MUNINNWARD_MODE as the value when the flag is not given.
+func modeFlag(flags *flag.FlagSet) *string {
+	return flags.String("mode", os.Getenv("MUNINNWARD_MODE"), "prod (default, wss only) or dev (allows ws)")
+}
+
+func warnIfDev(mode string) {
+	if mode != identity.ModeDev {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "WARNING: development mode. The connection to the platform may be unencrypted,")
+	fmt.Fprintln(os.Stderr, "         so anyone on the network can read and change what this agent sends.")
 }
 
 // secureState restricts the state directory before the key is written (where the OS needs it).

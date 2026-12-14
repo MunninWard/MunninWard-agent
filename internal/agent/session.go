@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,7 +77,11 @@ func closeError(err error) error {
 func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool, err error) {
 	dialCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
+	if err := identity.CheckURL(a.state.Mode, a.state.ConnectURL); err != nil {
+		return false, fmt.Errorf("connect: %w", err)
+	}
 	conn, _, err := websocket.Dial(dialCtx, a.state.ConnectURL, &websocket.DialOptions{
+		HTTPClient: &http.Client{CheckRedirect: identity.CheckRedirect(a.state.Mode)},
 		HTTPHeader: http.Header{"User-Agent": {"muninnward-agent/" + a.Version}},
 	})
 	if err != nil {
@@ -181,7 +186,12 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 		if applied > 0 {
 			appliedPtr = &applied
 		}
+		mode := ""
+		if slices.Contains(ok.Features, protocol.FeatureMode) {
+			mode = a.state.Mode
+		}
 		return a.send(ctx, conn, "heartbeat", "", protocol.Heartbeat{
+			Mode:                 mode,
 			AgentVersion:         &version,
 			AppliedConfigVersion: appliedPtr,
 			Buffered:             a.buffer.Pending(),

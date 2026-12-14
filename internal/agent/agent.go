@@ -117,7 +117,8 @@ func (a *Agent) Run(parent context.Context) error {
 		case <-time.After(enrolmentPoll):
 		}
 	}
-	a.Logger.Info("agent starting", "agentId", a.state.AgentID, "organizationId", a.state.OrganizationID, "version", a.Version)
+	a.settleMode()
+	a.Logger.Info("agent starting", "agentId", a.state.AgentID, "organizationId", a.state.OrganizationID, "version", a.Version, "mode", a.state.Mode)
 
 	var err error
 	a.buffer, err = buffer.Open(filepath.Join(a.Store.Dir, "buffer"), bufferMaxBytes)
@@ -130,6 +131,7 @@ func (a *Agent) Run(parent context.Context) error {
 	}
 	a.loadCachedConfig()
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
+	a.warnAboutMode()
 
 	if a.Update.Pending {
 		go func() {

@@ -31,6 +31,8 @@ var ErrNotEnrolled = errors.New("agent is not enrolled: run 'muninnward-agent in
 type State struct {
 	protocol.Identity
 	EnrolledAt time.Time `json:"enrolledAt"`
+	// Mode is prod or dev (see mode.go); empty for agents installed before 0.5.1.
+	Mode string `json:"mode,omitempty"`
 }
 
 // Store reads and writes the agent's state directory.

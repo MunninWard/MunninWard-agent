@@ -15,8 +15,8 @@ case "${1:-}" in
   install|pair) ;;
   version) exec "$BINARY" version ;;
   *)
-    echo "usage: get-agent install --org ID --agent-id ID --gateway URL --token TOKEN" >&2
-    echo "       get-agent pair --gateway URL" >&2
+    echo "usage: get-agent install --org ID --agent-id ID --gateway URL --token TOKEN [--mode prod|dev]" >&2
+    echo "       get-agent pair --gateway URL [--mode prod|dev]" >&2
     exit 2
     ;;
 esac

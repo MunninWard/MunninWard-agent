@@ -47,14 +47,29 @@ the MuninnWard agent protocol docs.
   wss://agent.example.com` (or `install.ps1 -Pair` / `install.sh --pair`) and enter the code
   it shows in the project.
 
+### Mode: prod or dev
+
+`install` and `pair` take `--mode prod|dev` (`install.ps1 -Mode dev`, `MUNINNWARD_MODE=dev`).
+
+- **prod** (default): only `wss://` and `https://`. An unencrypted address is refused before the
+  install token is sent, and so is a redirect to one.
+- **dev**: also allows `ws://`, for test installations only. The installer and the agent's log warn
+  about it, the agent sends an `agent.mode.insecure` event at every start and the platform marks it.
+
+An agent installed before modes existed becomes `dev` if it connects over `ws://` today (so an
+update does not cut it off), otherwise `prod`. To move it to `prod`, install it again.
+
 Updates are manual: **Update to X** on the agent's page. The agent verifies the signed release
 with the key built into it, and rolls back by itself if the new version does not come up.
 
 ## Releasing
 
-1. Raise `VERSION` (for example `0.4.0`), and `BUNDLED_AGENT_VERSION` in the MuninnWard backend
+The agent stays on `0.5.x` (`0.5.1`, `0.5.2`, …). Do not raise it to `0.6.0` without an explicit
+decision to do so.
+
+1. Raise `VERSION` (for example `0.5.1`), and `BUNDLED_AGENT_VERSION` in the MuninnWard backend
    (`apps/backend/src/modules/host-agents/releases.ts`) to match.
-2. Merge, then push the tag `agent-v0.4.0`. The `Agent release` workflow (`.github/workflows/release.yml`)
+2. Merge, then push the tag `agent-v0.5.1`. The `Agent release` workflow (`.github/workflows/release.yml`)
    builds, signs and publishes the GitHub release and `ghcr.io/munninward/get-agent:<version>`.
 3. Deploy the backend. Its install commands and **Update** button then offer the new version.
 

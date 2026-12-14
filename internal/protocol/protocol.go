@@ -63,7 +63,16 @@ type AuthOK struct {
 	ConfigVersion        int    `json:"configVersion"`
 	// RotateKey: the platform wants a new agent key now (age or a member's request).
 	RotateKey bool `json:"rotateKey"`
+	// Features are the optional parts of the protocol this gateway understands. The agent only
+	// sends what is listed: an older gateway rejects fields and frames it does not know.
+	Features []string `json:"features,omitempty"`
 }
+
+// Gateway features.
+const (
+	FeatureMode      = "mode"      // heartbeat.mode
+	FeatureInventory = "inventory" // inventory.snapshot
+)
 
 // KeyRotated confirms the new public key is now the agent's key.
 type KeyRotated struct {
@@ -127,6 +136,8 @@ type Heartbeat struct {
 	AppliedConfigVersion *int    `json:"appliedConfigVersion"`
 	Buffered             int     `json:"buffered"`
 	UptimeSec            int64   `json:"uptimeSec"`
+	// Mode is prod or dev; only sent to a gateway with the "mode" feature.
+	Mode string `json:"mode,omitempty"`
 }
 
 type ConfigGet struct {

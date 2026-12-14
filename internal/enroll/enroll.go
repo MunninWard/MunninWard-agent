@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 )
 
@@ -30,7 +31,8 @@ type Client struct {
 }
 
 // NewClient derives the HTTPS base from the gateway URL the user passed (wss:// or https://).
-func NewClient(gateway string) (*Client, error) {
+// Unencrypted addresses, and redirects to them, are refused outside dev mode.
+func NewClient(gateway, mode string) (*Client, error) {
 	parsed, err := url.Parse(strings.TrimRight(gateway, "/"))
 	if err != nil || parsed.Host == "" {
 		return nil, fmt.Errorf("invalid gateway URL %q", gateway)
@@ -39,12 +41,18 @@ func NewClient(gateway string) (*Client, error) {
 	case "wss", "https":
 		parsed.Scheme = "https"
 	case "ws", "http":
-		parsed.Scheme = "http" // local development only
+		parsed.Scheme = "http" // dev mode only, checked below
 	default:
 		return nil, fmt.Errorf("gateway URL must start with wss:// or https://, got %q", gateway)
 	}
 	parsed.Path = strings.TrimSuffix(parsed.Path, protocol.ConnectPath)
-	return &Client{BaseURL: parsed.String(), HTTP: &http.Client{Timeout: 30 * time.Second}}, nil
+	if err := identity.CheckURL(mode, parsed.String()); err != nil {
+		return nil, err
+	}
+	return &Client{
+		BaseURL: parsed.String(),
+		HTTP:    &http.Client{Timeout: 30 * time.Second, CheckRedirect: identity.CheckRedirect(mode)},
+	}, nil
 }
 
 type envelope[T any] struct {

@@ -6,6 +6,8 @@
 #   curl -fsSL <release>/install.sh | sudo MUNINNWARD_INSTALL_TOKEN='<token>' sh -s -- \
 #     --agent-id <id> --gateway wss://agent.example.com --org <org>
 #
+# --mode dev (test installations only) also allows an unencrypted ws:// gateway.
+#
 # Existing agent ("Add existing agent", shows a pairing code):
 #   curl -fsSL <release>/install.sh | sudo sh -s -- --pair --gateway wss://agent.example.com
 #
@@ -25,12 +27,13 @@ fail() {
   exit 1
 }
 
-agent_id='' gateway='' org='' pair=0
+agent_id='' gateway='' org='' mode='prod' pair=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent-id) agent_id="${2:-}"; shift 2 ;;
     --gateway) gateway="${2:-}"; shift 2 ;;
     --org) org="${2:-}"; shift 2 ;;
+    --mode) mode="${2:-}"; shift 2 ;;
     --pair) pair=1; shift ;;
     *) fail "unknown option $1" ;;
   esac
@@ -39,6 +42,7 @@ done
 [ "$(uname -s)" = Darwin ] || fail "this installer is for macOS; on Linux use the command with the get-agent image."
 [ "$(id -u)" -eq 0 ] || fail "run it with sudo."
 [ -n "$gateway" ] || fail "--gateway is required."
+case "$mode" in prod | dev) ;; *) fail "--mode is prod or dev." ;; esac
 if [ "$pair" -eq 0 ]; then
   [ -n "$agent_id" ] || fail "--agent-id is required (or use --pair for an existing agent)."
   [ -n "${MUNINNWARD_INSTALL_TOKEN:-}" ] || fail "set MUNINNWARD_INSTALL_TOKEN to the install token shown in MuninnWard."
@@ -63,10 +67,10 @@ mkdir -p "$INSTALL_DIR"
 install -m 0755 -o root -g wheel "$tmp/muninnward-agent" "$INSTALL_DIR/muninnward-agent"
 
 if [ "$pair" -eq 1 ]; then
-  "$INSTALL_DIR/muninnward-agent" pair --gateway "$gateway"
+  "$INSTALL_DIR/muninnward-agent" pair --gateway "$gateway" --mode "$mode"
 elif [ -n "$org" ]; then
-  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --org "$org"
+  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --org "$org" --mode "$mode"
 else
-  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway"
+  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode"
 fi
 echo "MuninnWard agent installed. It runs as the launchd daemon se.muninnward.agent."

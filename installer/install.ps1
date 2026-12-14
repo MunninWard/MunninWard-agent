@@ -10,6 +10,8 @@
   Existing agent ("Add existing agent", shows a pairing code):
     & ([scriptblock]::Create((irm <release>/install.ps1))) -Pair -Gateway wss://agent.example.com
 
+  -Mode dev (test installations only) also allows an unencrypted ws:// gateway.
+
   Run in an elevated PowerShell (Administrator). The token is read from MUNINNWARD_INSTALL_TOKEN so
   it does not appear in the process list; it works once and expires within an hour anyway.
 #>
@@ -18,6 +20,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Gateway,
   [string]$Org,
   [string]$Token,
+  [ValidateSet('prod', 'dev')][string]$Mode = 'prod',
   [switch]$Pair
 )
 
@@ -66,10 +69,10 @@ Move-Item -Force -Path $download -Destination $exe
 
 try {
   if ($Pair) {
-    & $exe pair --gateway $Gateway
+    & $exe pair --gateway $Gateway --mode $Mode
   } else {
     $env:MUNINNWARD_INSTALL_TOKEN = $Token
-    $arguments = @('install', '--agent-id', $AgentId, '--gateway', $Gateway)
+    $arguments = @('install', '--agent-id', $AgentId, '--gateway', $Gateway, '--mode', $Mode)
     if ($Org) { $arguments += @('--org', $Org) }
     & $exe @arguments
   }
