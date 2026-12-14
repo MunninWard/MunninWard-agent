@@ -23,7 +23,7 @@ the MuninnWard agent protocol docs.
 | `linux/` | `/proc`/`/sys` metrics (read locally for thresholds, never sent), journald, syslog and file sources, systemd service |
 | `windows/` | Windows service (SCM, restart on failure), ACL on the state directory, Event Log channels with bookmarks |
 | `mac/` | launchd daemon, unified logging (`log stream`, with the gap filled by `log show` after a restart) |
-| `installer/` | The `get-agent` image (Linux), `install.ps1` (Windows) and `install.sh` (macOS) |
+| `installer/` | `install-linux.sh` (Linux), `install.ps1` (Windows), `install.sh` (macOS) and the `get-agent` image |
 
 To add an OS, create a package that implements `platform.Platform` and select it in
 `cmd/muninnward-agent/platform_<os>.go`.
@@ -35,7 +35,10 @@ For the form of the command on each OS, see "Releases and updates" in
 the MuninnWard agent protocol docs.
 
 - **New agent (Create agent in a project):**
-  - Linux: `sudo MUNINNWARD_INSTALL_TOKEN=… docker run … ghcr.io/munninward/get-agent:<version> install --org … --agent-id … --gateway …`
+  - Linux (systemd, from 0.5.1): `curl -fsSL <release>/install-linux.sh | sudo MUNINNWARD_INSTALL_TOKEN=… sh -s -- --org … --agent-id … --gateway …`
+    (as root on a machine without sudo, such as Proxmox, leave out `sudo`). The script checks the
+    SHA-256 of the download. Without curl on the host, the `get-agent` image does the same:
+    `sudo MUNINNWARD_INSTALL_TOKEN=… docker run … ghcr.io/munninward/get-agent:<version> install …`
   - Windows: in an elevated PowerShell, `$env:MUNINNWARD_INSTALL_TOKEN='…'; & ([scriptblock]::Create((irm <release>/install.ps1))) -Org … -AgentId … -Gateway …`
   - macOS: `curl -fsSL <release>/install.sh | sudo MUNINNWARD_INSTALL_TOKEN=… sh -s -- --org … --agent-id … --gateway …`
 
@@ -44,7 +47,7 @@ the MuninnWard agent protocol docs.
   it uses that key.
 
 - **Existing agent (Add existing agent):** run `muninnward-agent pair --gateway
-  wss://agent.example.com` (or `install.ps1 -Pair` / `install.sh --pair`) and enter the code
+  wss://agent.example.com` (or `install-linux.sh --pair` / `install.ps1 -Pair` / `install.sh --pair`) and enter the code
   it shows in the project.
 
 ### Mode: prod or dev

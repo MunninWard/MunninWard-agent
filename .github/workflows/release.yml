@@ -164,7 +164,7 @@ jobs:
 
       - name: Install scripts with this release's hashes
         run: |
-          for script in installer/install.ps1 installer/install.sh; do
+          for script in installer/install.ps1 installer/install.sh installer/install-linux.sh; do
             [ -f "$script" ] || continue
             out="dist/$(basename "$script")"
             cp "$script" "$out"

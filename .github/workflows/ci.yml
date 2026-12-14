@@ -39,5 +39,8 @@ jobs:
             GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/muninnward-agent
           done
 
+      - name: Install scripts parse
+        run: for script in installer/*.sh; do sh -n "$script" || exit 1; done
+
       - name: Installer image builds
         run: docker build -f installer/Dockerfile -t get-agent:ci .

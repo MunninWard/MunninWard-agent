@@ -1,6 +1,6 @@
 #!/bin/sh
 # MuninnWard monitoring agent installer for macOS (published with each release; the release
-# pipeline fills in the version and the SHA-256 of each binary). Linux uses the get-agent image.
+# pipeline fills in the version and the SHA-256 of each binary). Linux uses install-linux.sh.
 #
 # New agent (command shown when an agent is created in a project):
 #   curl -fsSL <release>/install.sh | sudo MUNINNWARD_INSTALL_TOKEN='<token>' sh -s -- \
@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ "$(uname -s)" = Darwin ] || fail "this installer is for macOS; on Linux use the command with the get-agent image."
+[ "$(uname -s)" = Darwin ] || fail "this installer is for macOS; on Linux use install-linux.sh."
 [ "$(id -u)" -eq 0 ] || fail "run it with sudo."
 [ -n "$gateway" ] || fail "--gateway is required."
 case "$mode" in prod | dev) ;; *) fail "--mode is prod or dev." ;; esac
