@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/exposure"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/integrity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
@@ -101,6 +102,12 @@ type EarlyLocker interface {
 // files the administrator asked to watch; the caller adds them, so a platform may ignore them.
 type PersistenceLister interface {
 	Persistence(ctx context.Context) (watch.Snapshot, error)
+}
+
+// ExposureLister is implemented where the agent can list the listening ports and the installed
+// packages (agent 0.5.7).
+type ExposureLister interface {
+	Exposure(ctx context.Context) (exposure.Snapshot, error)
 }
 
 // AccountLister is implemented where the agent can list the machine's user accounts.

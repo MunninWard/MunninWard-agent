@@ -59,6 +59,12 @@ type Persistence struct {
 	Paths       []string `json:"paths,omitempty"`
 }
 
+// Exposure is the list of listening ports and installed packages (agent 0.5.7).
+type Exposure struct {
+	Enabled     bool `json:"enabled"`
+	IntervalSec int  `json:"intervalSec"`
+}
+
 type LogSource struct {
 	Type    string `json:"type"`
 	Enabled bool   `json:"enabled"`
@@ -93,6 +99,7 @@ type Config struct {
 	} `json:"monitoring"`
 	Inventory   *Inventory   `json:"inventory,omitempty"`
 	Persistence *Persistence `json:"persistence,omitempty"`
+	Exposure    *Exposure    `json:"exposure,omitempty"`
 }
 
 // InventorySettings says whether the accounts are collected and how often (10 s to 1 h). Without
@@ -120,6 +127,19 @@ func (c Config) PersistenceSettings() (enabled bool, interval time.Duration, pat
 		seconds = 300
 	}
 	return c.Persistence.Enabled, time.Duration(min(max(seconds, 60), 3600)) * time.Second, c.Persistence.Paths
+}
+
+// ExposureSettings says whether listening ports and installed packages are listed and how often
+// (1 min to 1 h). Without a setting they are, every five minutes.
+func (c Config) ExposureSettings() (enabled bool, interval time.Duration) {
+	if c.Exposure == nil {
+		return true, 5 * time.Minute
+	}
+	seconds := c.Exposure.IntervalSec
+	if seconds <= 0 {
+		seconds = 300
+	}
+	return c.Exposure.Enabled, time.Duration(min(max(seconds, 60), 3600)) * time.Second
 }
 
 // MetricsInterval is how often performance values are collected (at least 10 s).

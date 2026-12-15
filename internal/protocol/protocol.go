@@ -75,6 +75,8 @@ const (
 	// FeaturePersistence: the platform takes persistence.snapshot (services, scheduled jobs,
 	// autostart entries and configuration files).
 	FeaturePersistence = "persistence"
+	// FeatureExposure: the platform takes exposure.snapshot (listening ports and installed packages).
+	FeatureExposure = "exposure"
 	// FeatureIntegrity: the platform checks the hash of the agent's program file against the
 	// signed release (heartbeat.binarySha256 and heartbeat.platform).
 	FeatureIntegrity = "integrity"
@@ -241,6 +243,18 @@ func InventorySignaturePayload(agentID string, s InventorySnapshot) string {
 // PersistenceSnapshot is what persists on the machine at one moment (gateway feature "persistence"):
 // the same envelope as InventorySnapshot, with its own signature prefix and error code.
 type PersistenceSnapshot = InventorySnapshot
+
+// ExposureSnapshot is the listening ports and installed packages at one moment (gateway feature
+// "exposure"): the same form as the account snapshot.
+type ExposureSnapshot = InventorySnapshot
+
+// ErrorInvalidExposure is the error code for an exposure snapshot that will never be accepted.
+const ErrorInvalidExposure = "invalid_exposure"
+
+// ExposureSignaturePayload is what the agent signs for an exposure snapshot.
+func ExposureSignaturePayload(agentID string, s ExposureSnapshot) string {
+	return fmt.Sprintf("muninnward-agent-exposure:v%d:%s:%d:%d:%s:%s", Version, agentID, s.Seq, s.TakenAt, s.PreviousHash, s.Hash)
+}
 
 // ErrorInvalidPersistence is the error code for a persistence snapshot that will never be accepted.
 const ErrorInvalidPersistence = "invalid_persistence"

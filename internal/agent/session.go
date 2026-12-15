@@ -189,9 +189,10 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	defer flush.Stop()
 	inflight := false
 	// When the snapshot that waits for an answer was sent (zero: none).
-	var inventorySentAt, persistenceSentAt time.Time
+	var inventorySentAt, persistenceSentAt, exposureSentAt time.Time
 	inventorySupported := slices.Contains(ok.Features, protocol.FeatureInventory)
 	persistenceSupported := slices.Contains(ok.Features, protocol.FeaturePersistence)
+	exposureSupported := slices.Contains(ok.Features, protocol.FeatureExposure)
 
 	sendHeartbeat := func() error {
 		_, applied := a.Config()
@@ -301,6 +302,11 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 					return true, err
 				}
 			}
+			if exposureSupported {
+				if err := a.sendExposure(ctx, conn, &exposureSentAt); err != nil {
+					return true, err
+				}
+			}
 		case result := <-a.updateDone:
 			if err := a.finishUpdate(ctx, conn, result); err != nil {
 				return true, err
@@ -316,6 +322,17 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 				continue
 			}
 			if frame.Type == "ack" && a.persistenceReply(frame.ID, nil, &persistenceSentAt) {
+				continue
+			}
+			if frame.Type == "ack" && a.exposureReply(frame.ID, nil, &exposureSentAt) {
+				continue
+			}
+			if frame.Type == "error" && strings.HasPrefix(frame.ID, exposureIDPrefix) {
+				var refused protocol.ErrorMessage
+				if err := json.Unmarshal(frame.Payload, &refused); err != nil {
+					a.Logger.Warn("invalid error frame", "id", frame.ID, "err", err)
+				}
+				a.exposureReply(frame.ID, &refused, &exposureSentAt)
 				continue
 			}
 			if frame.Type == "error" && strings.HasPrefix(frame.ID, persistenceIDPrefix) {
