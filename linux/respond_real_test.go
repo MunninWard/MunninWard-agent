@@ -32,6 +32,10 @@ func shOK(script string) bool { return exec.Command("sh", "-c", script).Run() ==
 
 const sshOptions = "-i /tmp/realkey -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR"
 
+// terminalsOf lists who has a process on which terminal. Not `who`: distributions without utmp
+// (Ubuntu 26.04) answer it with nothing.
+const terminalsOf = "ps -e -o user=,tty="
+
 func TestRealSystem(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root in a container")
@@ -102,12 +106,12 @@ func TestRealSystem(t *testing.T) {
 		var session string
 		for i := 0; i < 40 && session == ""; i++ {
 			time.Sleep(250 * time.Millisecond)
-			if match := regexp.MustCompile(`(?m)^bob\s+(pts/\d+)`).FindStringSubmatch(sh(t, "who")); match != nil {
+			if match := regexp.MustCompile(`(?m)^bob\s+(pts/\d+)`).FindStringSubmatch(sh(t, terminalsOf)); match != nil {
 				session = match[1]
 			}
 		}
 		if session == "" {
-			t.Fatalf("the session did not appear: %s", sh(t, "who; tail -5 /tmp/sshd.log"))
+			t.Fatalf("the session did not appear: %s", sh(t, terminalsOf+"; tail -5 /tmp/sshd.log || true"))
 		}
 		if err := r.EndSession(ctx, "bob", session); err != nil {
 			t.Fatal(err)
@@ -119,7 +123,7 @@ func TestRealSystem(t *testing.T) {
 			t.Fatal("the session was not ended")
 		}
 		time.Sleep(500 * time.Millisecond)
-		if out := sh(t, "who || true"); strings.Contains(out, "bob") {
+		if out := sh(t, terminalsOf); regexp.MustCompile(`(?m)^bob\s+pts/`).MatchString(out) {
 			t.Fatalf("bob is still logged in: %s", out)
 		}
 		if shOK("pgrep -u bob sleep") {
