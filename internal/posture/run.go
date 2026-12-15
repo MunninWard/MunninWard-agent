@@ -31,6 +31,10 @@ type Env struct {
 	// Find returns the full path of a program in a fixed list of directories, never one found through
 	// the search path.
 	Find func(name string) (string, bool)
+	// SSHActive says whether an SSH server is running. A server that is installed but stopped is
+	// not checked: it is no risk until it starts, and the next run then catches it. Nil means it is
+	// taken to run.
+	SSHActive func(ctx context.Context) bool
 }
 
 // FindIn looks for a program in directories that only the administrator can write to.

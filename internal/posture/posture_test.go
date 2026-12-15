@@ -394,3 +394,165 @@ func TestCollectLinuxOnAnEmptyMachineNeverClaimsAPass(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// fakeRegistry answers from a map of "path|name" to numbers.
+type fakeRegistry struct {
+	values   map[string]uint64
+	services map[string]bool // name -> running
+	broken   map[string]bool // path|name that cannot be read
+}
+
+func (f fakeRegistry) DWORD(path, name string) (uint64, bool, error) {
+	key := path + "|" + name
+	if f.broken[key] {
+		return 0, false, errors.New("access denied")
+	}
+	value, found := f.values[key]
+	return value, found, nil
+}
+
+func (f fakeRegistry) Service(name string) (bool, bool, error) {
+	running, installed := f.services[name]
+	return installed, running, nil
+}
+
+func TestWindowsChecksOnAHardenedMachine(t *testing.T) {
+	s := CollectWindows(fakeRegistry{
+		values: map[string]uint64{
+			rdpTcp + "|UserAuthentication":             1,
+			terminalServer + "|fDenyTSConnections":     0,
+			lsaKey + "|RunAsPPL":                       1,
+			smbServer + "|SMB1":                        0,
+			secureBootState + "|UEFISecureBootEnabled": 1,
+		},
+		services: map[string]bool{"WinDefend": true},
+	})
+	expect(t, s, FirewallEnabled, Pass, "on")
+	expect(t, s, AVRealtime, Pass, "defender")
+	expect(t, s, UACEnabled, Pass, "on")
+	expect(t, s, LSAProtected, Pass, "on")
+	expect(t, s, RDPNLA, Pass, "nla")
+	expect(t, s, SMB1Disabled, Pass, "off")
+	expect(t, s, SecureBoot, Pass, "on")
+	expect(t, s, AutoUpdates, Pass, "automatic")
+	// The disk is not guessed from the registry.
+	expect(t, s, DiskEncrypted, Unknown, "unsupported")
+}
+
+func TestWindowsChecksOnAWeakMachine(t *testing.T) {
+	s := CollectWindows(fakeRegistry{
+		values: map[string]uint64{
+			firewallPolicy + "DomainProfile|EnableFirewall":   0,
+			firewallPolicy + "StandardProfile|EnableFirewall": 0,
+			firewallPolicy + "PublicProfile|EnableFirewall":   0,
+			defenderPolicy + "|DisableAntiSpyware":            1,
+			uacKey + "|EnableLUA":                             0,
+			terminalServer + "|fDenyTSConnections":            0,
+			rdpTcp + "|UserAuthentication":                    0,
+			smbServer + "|SMB1":                               1,
+			autoUpdateKey + "|NoAutoUpdate":                   1,
+		},
+		services: map[string]bool{"WinDefend": true},
+	})
+	expect(t, s, FirewallEnabled, Fail, "off")
+	expect(t, s, AVRealtime, Fail, "off")
+	expect(t, s, UACEnabled, Fail, "off")
+	expect(t, s, LSAProtected, Fail, "off")
+	expect(t, s, RDPNLA, Fail, "off")
+	expect(t, s, SMB1Disabled, Fail, "on")
+	expect(t, s, AutoUpdates, Fail, "off")
+}
+
+func TestWindowsFirewallPolicyOverridesTheLocalSetting(t *testing.T) {
+	s := CollectWindows(fakeRegistry{values: map[string]uint64{
+		firewallPolicy + "PublicProfile|EnableFirewall": 1,
+		firewallGroup + "PublicProfile|EnableFirewall":  0,
+	}})
+	expect(t, s, FirewallEnabled, Fail, "partial")
+}
+
+func TestWindowsDefenderStoppedIsUnknownNotOff(t *testing.T) {
+	s := CollectWindows(fakeRegistry{services: map[string]bool{}})
+	expect(t, s, AVRealtime, Unknown, "not_running")
+	// Remote desktop that is switched off is not applicable.
+	s = CollectWindows(fakeRegistry{values: map[string]uint64{terminalServer + "|fDenyTSConnections": 1}})
+	expect(t, s, RDPNLA, NA, "disabled")
+	expect(t, s, SecureBoot, NA, "bios")
+}
+
+func TestWindowsAnUnreadableValueMakesOnlyItsOwnChecksUnknown(t *testing.T) {
+	s := CollectWindows(fakeRegistry{
+		broken:   map[string]bool{lsaKey + "|RunAsPPL": true},
+		services: map[string]bool{"WinDefend": true},
+	})
+	expect(t, s, LSAProtected, Unknown, "unreadable")
+	expect(t, s, UACEnabled, Pass, "on")
+	expect(t, s, AVRealtime, Pass, "defender")
+	if len(s.Problems) != 1 || s.Problems[0] != "registry_unreadable" {
+		t.Fatalf("the unreadable read must be noted: %v", s.Problems)
+	}
+}
+
+func macRun(answers map[string]string) Env {
+	return Env{Run: fakeRun(answers), Find: findOnly("sshd")}
+}
+
+func TestMacChecksOnAHardenedMac(t *testing.T) {
+	s := CollectMac(context.Background(), macRun(map[string]string{
+		"defaults read /Library/Preferences/com.apple.alf globalstate": "1\n",
+		"fdesetup status": "FileVault is On.\n",
+		"spctl --status":  "assessments enabled\n",
+		"csrutil status":  "System Integrity Protection status: enabled.\n",
+		"defaults read /Library/Preferences/com.apple.SoftwareUpdate CriticalUpdateInstall": "1\n",
+	}))
+	expect(t, s, FirewallEnabled, Pass, "on")
+	expect(t, s, DiskEncrypted, Pass, "filevault")
+	expect(t, s, GatekeeperEnabled, Pass, "on")
+	expect(t, s, SIPEnabled, Pass, "on")
+	expect(t, s, AutoUpdates, Pass, "automatic")
+}
+
+func TestMacChecksOnAWeakMac(t *testing.T) {
+	s := CollectMac(context.Background(), macRun(map[string]string{
+		"defaults read /Library/Preferences/com.apple.alf globalstate": "0\n",
+		"fdesetup status": "FileVault is Off.\n",
+		"spctl --status":  "assessments disabled\n",
+		"csrutil status":  "System Integrity Protection status: enabled (Custom Configuration).\n",
+		"defaults read /Library/Preferences/com.apple.SoftwareUpdate CriticalUpdateInstall": "0\n",
+	}))
+	expect(t, s, FirewallEnabled, Fail, "off")
+	expect(t, s, DiskEncrypted, Fail, "none")
+	expect(t, s, GatekeeperEnabled, Fail, "off")
+	expect(t, s, SIPEnabled, Fail, "custom")
+	expect(t, s, AutoUpdates, Fail, "off")
+}
+
+func TestMacToolsThatCannotRunGiveUnknownNeverPass(t *testing.T) {
+	s := CollectMac(context.Background(), macRun(nil))
+	for _, id := range []string{FirewallEnabled, DiskEncrypted, GatekeeperEnabled, SIPEnabled} {
+		expect(t, s, id, Unknown, "unreadable")
+	}
+}
+
+func TestAStoppedSSHServerIsNotChecked(t *testing.T) {
+	root := tree(t, map[string]string{"etc/ssh/sshd_config": "PermitRootLogin yes\n"})
+	s := New()
+	env := Env{Root: root, Find: findOnly("sshd"), SSHActive: func(context.Context) bool { return false }}
+	env.sshChecks(context.Background(), &s)
+	expect(t, s, SSHRootLogin, NA, "not_running")
+	// A running one is.
+	s = New()
+	env.SSHActive = func(context.Context) bool { return true }
+	env.sshChecks(context.Background(), &s)
+	expect(t, s, SSHRootLogin, Fail, "yes")
+}
+
+func TestSSHIsOnlyCheckedWhenTheProcessRuns(t *testing.T) {
+	root := tree(t, map[string]string{"proc/42/comm": "sshd\n", "proc/43/comm": "bash\n"})
+	if !(Env{Root: root}).processRuns("sshd") {
+		t.Error("a process named sshd runs")
+	}
+	if (Env{Root: root}).processRuns("nginx") {
+		t.Error("nginx does not run")
+	}
+}

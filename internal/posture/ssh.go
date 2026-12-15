@@ -32,6 +32,12 @@ func (e Env) sshChecks(ctx context.Context, snapshot *Snapshot) {
 		}
 		return
 	}
+	if e.SSHActive != nil && !e.SSHActive(ctx) {
+		for _, id := range []string{SSHRootLogin, SSHEmptyPasswords, SSHPasswordAuth} {
+			snapshot.Add(id, NA, "not_running")
+		}
+		return
+	}
 	settings, ok := sshSettings{}, false
 	if hasBinary && e.Run != nil {
 		if out, err := e.Run(ctx, program, "-T"); err == nil {

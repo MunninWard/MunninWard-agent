@@ -17,6 +17,9 @@ func LinuxTool(name string) (string, bool) { return FindIn(linuxToolDirs, name) 
 // cannot be told gives "unknown", never "pass".
 func CollectLinux(ctx context.Context, e Env) Snapshot {
 	snapshot := New()
+	if e.SSHActive == nil {
+		e.SSHActive = func(context.Context) bool { return e.processRuns("sshd") }
+	}
 	e.sshChecks(ctx, &snapshot)
 	e.firewallCheck(ctx, &snapshot)
 	e.diskCheck(&snapshot)
@@ -24,6 +27,17 @@ func CollectLinux(ctx context.Context, e Env) Snapshot {
 	e.secureBootCheck(&snapshot)
 	e.updatesCheck(&snapshot)
 	return snapshot
+}
+
+// processRuns tells whether a process with this name runs (read from /proc, no program is run).
+func (e Env) processRuns(name string) bool {
+	files, _ := filepath.Glob(e.Root + "/proc/[0-9]*/comm")
+	for _, file := range files {
+		if data, err := os.ReadFile(file); err == nil && strings.TrimSpace(string(data)) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // diskCheck follows the device the root file system is on down through LVM and device mapper layers
