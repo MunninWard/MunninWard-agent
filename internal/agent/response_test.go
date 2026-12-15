@@ -84,6 +84,34 @@ func resultFor(t *testing.T, frames chan protocol.Envelope, id string) protocol.
 	}
 }
 
+// resultsFor collects the results of several orders. They are handled at the same time, so they
+// can arrive in any order.
+func resultsFor(t *testing.T, frames chan protocol.Envelope, ids ...string) map[string]protocol.ActionResult {
+	t.Helper()
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	got := map[string]protocol.ActionResult{}
+	timeout := time.After(10 * time.Second)
+	for len(got) < len(ids) {
+		select {
+		case frame := <-frames:
+			if frame.Type != "action.result" || !want[frame.ID] {
+				continue
+			}
+			var result protocol.ActionResult
+			if err := json.Unmarshal(frame.Payload, &result); err != nil {
+				t.Fatal(err)
+			}
+			got[frame.ID] = result
+		case <-timeout:
+			t.Fatalf("results so far: %v, wanted %v", got, ids)
+		}
+	}
+	return got
+}
+
 func TestHeartbeatSaysWhichActionsTheMachineAllows(t *testing.T) {
 	for name, c := range map[string]struct {
 		features []string
@@ -151,16 +179,17 @@ func TestAnOrderIsCarriedOutAnswerAndRecorded(t *testing.T) {
 	defer cancel()
 	go func() { _ = a.Run(ctx) }()
 
-	if got := resultFor(t, gateway.received, "order-allowed"); got.State != response.StateDone || got.Code != response.CodeOK {
+	results := resultsFor(t, gateway.received, "order-allowed", "order-unknown", "order-forged", "order-expired")
+	if got := results["order-allowed"]; got.State != response.StateDone || got.Code != response.CodeOK {
 		t.Fatalf("allowed order: %+v", got)
 	}
-	if got := resultFor(t, gateway.received, "order-unknown"); got.State != response.StateRefused || got.Code != response.CodeUnknown {
+	if got := results["order-unknown"]; got.State != response.StateRefused || got.Code != response.CodeUnknown {
 		t.Fatalf("unknown action: %+v", got)
 	}
-	if got := resultFor(t, gateway.received, "order-forged"); got.State != response.StateRefused || got.Code != response.CodeSignature {
+	if got := results["order-forged"]; got.State != response.StateRefused || got.Code != response.CodeSignature {
 		t.Fatalf("forged order: %+v", got)
 	}
-	if got := resultFor(t, gateway.received, "order-expired"); got.State != response.StateRefused || got.Code != response.CodeParams {
+	if got := results["order-expired"]; got.State != response.StateRefused || got.Code != response.CodeParams {
 		t.Fatalf("expired order: %+v", got)
 	}
 	if responder.count() != 1 {
