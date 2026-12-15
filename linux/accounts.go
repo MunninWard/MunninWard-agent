@@ -69,6 +69,8 @@ func (p *Platform) Accounts(context.Context) (inventory.Snapshot, error) {
 		rights.GroupIDs = groupIDs(files.group)
 	}
 	inventory.AddUnixRights(&snapshot, rights)
+	// Proxmox VE keeps its own users in the cluster file system, apart from /etc/passwd.
+	inventory.AddProxmoxUsers(&snapshot, func(path string) ([]byte, error) { return os.ReadFile(p.hostPath(path)) }, time.Now().Unix())
 	p.addSessions(&snapshot)
 	return snapshot, nil
 }

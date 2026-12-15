@@ -90,6 +90,11 @@ whether a Windows session is disconnected. Linux reads `/var/run/utmp`, macOS `/
 Windows the terminal services. Never commands, processes or window titles. A machine that does not
 allow it is reported as unknown, not as nobody.
 
+On a Proxmox VE host from 0.5.4 the users of Proxmox itself (`/etc/pve/user.cfg`) are listed too, as
+`name@realm` with their groups, roles (for example `PVEVMAdmin on /vms`) and API tokens. Administrator on `/`
+makes an administrator. Passwords, token secrets, names and e-mail addresses are not read. Not yet tried on a
+real Proxmox host.
+
 On a domain member only local accounts are listed, plus domain accounts that are members of the
 local Administrators group. Full names, comments, password hashes and keys are not collected.
 Snapshots are signed with the agent key, and changed ones wait on disk (at most 50) while the
