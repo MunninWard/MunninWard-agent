@@ -81,8 +81,14 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	if err := identity.CheckURL(a.state.Mode, a.state.ConnectURL); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}
+	client := &http.Client{CheckRedirect: identity.CheckRedirect(a.state.Mode)}
+	if dial := a.pinnedDial(); dial != nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.DialContext = dial
+		client.Transport = transport
+	}
 	conn, _, err := websocket.Dial(dialCtx, a.state.ConnectURL, &websocket.DialOptions{
-		HTTPClient: &http.Client{CheckRedirect: identity.CheckRedirect(a.state.Mode)},
+		HTTPClient: client,
 		HTTPHeader: http.Header{"User-Agent": {"muninnward-agent/" + a.Version}},
 	})
 	if err != nil {
@@ -201,12 +207,16 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			binarySHA, platformName = a.binarySHA256, runtime.GOOS+"/"+runtime.GOARCH
 		}
 		var actions *[]string
+		var isolatedNow *bool
 		if slices.Contains(ok.Features, protocol.FeatureResponse) {
 			list := a.allowedActions()
 			actions = &list
+			state := a.isolated()
+			isolatedNow = &state
 		}
 		return a.send(ctx, conn, "heartbeat", "", protocol.Heartbeat{
 			Actions:              actions,
+			Isolated:             isolatedNow,
 			Mode:                 mode,
 			BinarySHA256:         binarySHA,
 			Platform:             platformName,

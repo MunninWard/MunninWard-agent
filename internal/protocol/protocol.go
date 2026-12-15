@@ -177,6 +177,9 @@ type Heartbeat struct {
 	// Actions are the orders this machine allows (feature "response"); an empty list says that it
 	// allows none (also in dev mode). nil: the gateway does not know the feature.
 	Actions *[]string `json:"actions,omitempty"`
+	// Isolated says whether the machine is cut off from the network by the agent (feature
+	// "response"); the platform answers a machine that is isolated, or should be, with an order.
+	Isolated *bool `json:"isolated,omitempty"`
 }
 
 type ConfigGet struct {

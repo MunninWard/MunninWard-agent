@@ -36,6 +36,10 @@ type Executor struct {
 	// Protected are addresses that are never blocked besides the machine's own (the platform's
 	// gateway).
 	Protected func() []netip.Addr
+	// Isolation cuts the machine off from the network; nil where the system cannot.
+	Isolation Isolation
+	// Gateway is the platform's address and port, which an isolated machine can still reach.
+	Gateway func() ([]netip.Addr, int)
 	// Self is the account the agent runs as; empty finds it.
 	Self   string
 	Now    func() time.Time
@@ -151,9 +155,12 @@ func (e *Executor) decide(ctx context.Context, order protocol.ActionOrder, now t
 		err = e.block(actionCtx, parsed, now)
 	case UnblockIP:
 		err = e.unblock(actionCtx, parsed)
+	case Isolate:
+		err = e.isolate(actionCtx)
+	case Release:
+		err = e.release(actionCtx)
 	default:
-		// Isolation is carried out by its own part of the agent (see isolation.go).
-		err = refuse(CodeUnsupported)
+		err = refuse(CodeUnknown)
 	}
 	if err == nil {
 		return StateDone, CodeOK
@@ -349,6 +356,33 @@ func (e *Executor) unblock(ctx context.Context, order ParsedOrder) error {
 	}
 	delete(e.state.Blocked, key)
 	return nil
+}
+
+// isolate orders the isolation. Repeating it while the machine is isolated cuts the network again
+// (the platform does that when a machine that should be isolated connects).
+func (e *Executor) isolate(ctx context.Context) error {
+	if e.Isolation == nil {
+		return refuse(CodeUnsupported)
+	}
+	var gateway []netip.Addr
+	var port int
+	if e.Gateway != nil {
+		gateway, port = e.Gateway()
+	}
+	if len(gateway) == 0 && !e.Isolation.Isolated() {
+		return refuse(CodeNoGateway)
+	}
+	return e.Isolation.Begin(ctx, gateway, port)
+}
+
+func (e *Executor) release(ctx context.Context) error {
+	if e.Isolation == nil {
+		return refuse(CodeUnsupported)
+	}
+	if !e.Isolation.Isolated() {
+		return refuse(CodeUnchanged)
+	}
+	return e.Isolation.Release(ctx)
 }
 
 // Restore puts blocks back that are still in force (a restart, or rules that were flushed) and

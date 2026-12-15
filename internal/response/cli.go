@@ -20,10 +20,20 @@ const CLIUsage = `  muninnward-agent actions status
       the platform cannot.
   muninnward-agent actions deny ACTIONS
       Take actions away again (or all).
+  muninnward-agent actions release-isolation
+      Lift an isolation on this machine yourself (firewall lock off, network adapters up).
 `
 
+// Hooks are what the command needs from the operating system.
+type Hooks struct {
+	// PolicyChanged runs after the policy was changed (the early firewall lock follows "isolate").
+	PolicyChanged func(Policy) error
+	// ReleaseIsolation lifts the isolation on this machine.
+	ReleaseIsolation func() error
+}
+
 // RunCLI runs `muninnward-agent actions ...`. mode is the agent's mode (prod or dev).
-func RunCLI(dir, mode string, args []string, out io.Writer) error {
+func RunCLI(dir, mode string, args []string, out io.Writer, hooks Hooks) error {
 	if len(args) == 0 {
 		args = []string{"status"}
 	}
@@ -54,12 +64,26 @@ func RunCLI(dir, mode string, args []string, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "Allowed now: %s\n", listOrNone(policy.Allowed))
+		if hooks.PolicyChanged != nil {
+			if err := hooks.PolicyChanged(policy); err != nil {
+				return fmt.Errorf("the setting was saved, but the machine could not be prepared: %w", err)
+			}
+		}
 		if mode == identity.ModeDev {
 			fmt.Fprintln(out, "This agent is in dev mode: it never carries out an action. Install it in prod mode to use them.")
 		}
 		return nil
+	case "release-isolation":
+		if hooks.ReleaseIsolation == nil {
+			return errors.New("this machine cannot be isolated")
+		}
+		if err := hooks.ReleaseIsolation(); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "The isolation is lifted: the firewall lock is removed and the network adapters are brought up.")
+		return nil
 	default:
-		return fmt.Errorf("unknown actions command %q: use status, allow or deny", args[0])
+		return fmt.Errorf("unknown actions command %q: use status, allow, deny or release-isolation", args[0])
 	}
 }
 

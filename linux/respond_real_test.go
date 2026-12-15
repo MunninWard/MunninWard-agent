@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MunninWard/MunninWard-agent/internal/isolation"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 )
 
 func sh(t *testing.T, script string) string {
@@ -198,4 +201,109 @@ func TestRealSystem(t *testing.T) {
 			t.Log("this container has no default route or resolver")
 		}
 	})
+}
+
+// TestRealIsolation isolates a machine with a real firewall lock and real network adapters, with
+// a second network namespace as "the platform": it needs --privileged.
+func TestRealIsolation(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root in a throw-away privileged container")
+	}
+	sh(t, "ip netns add peer && ip link add v0 type veth peer name v1 && ip link set v1 netns peer")
+	sh(t, "ip addr add 10.97.0.1/24 dev v0 && ip link set v0 up")
+	sh(t, "ip netns exec peer ip addr add 10.97.0.2/24 dev v1 && ip netns exec peer ip link set v1 up && ip netns exec peer ip link set lo up")
+	sh(t, "(ip netns exec peer nc -l -k -p 443 >/dev/null 2>&1 &) ; (ip netns exec peer nc -l -k -p 9000 >/dev/null 2>&1 &) ; sleep 1")
+	reach := func(port string) bool { return shOK("nc -z -w 2 10.97.0.2 " + port) }
+	ping := func() bool { return shOK("ping -c1 -W1 10.97.0.2 >/dev/null 2>&1") }
+	if !reach("443") || !reach("9000") || !ping() {
+		t.Fatal("test set-up: the peer must be reachable")
+	}
+
+	dir := t.TempDir()
+	events := make(chan string, 32)
+	newController := func() *isolation.Controller {
+		c := &isolation.Controller{Dir: dir, Network: (&Platform{}).Network(), Logger: logging.Logger(),
+			Event: func(action, _, _ string, _ map[string]any) { events <- action }}
+		if err := c.Open(); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := newController()
+	gateway := []netip.Addr{netip.MustParseAddr("10.97.0.2")}
+	if err := c.Begin(context.Background(), gateway, 443); err != nil {
+		t.Fatal(err)
+	}
+	// The lock is in force at once: the gateway on its port is reachable, nothing else is.
+	if !reach("443") {
+		t.Fatal("the platform must still be reachable")
+	}
+	if reach("9000") || ping() {
+		t.Fatal("everything but the platform must be cut off by the lock")
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go c.Run(ctx)
+
+	waitFor := func(what string, limit time.Duration, check func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+			if check() {
+				return
+			}
+		}
+		t.Fatalf("timed out: %s", what)
+	}
+	adaptersUp := func() string {
+		return strings.TrimSpace(sh(t, `ls /sys/class/net | grep -v '^lo$' | while read n; do f=$(cat /sys/class/net/$n/flags); [ $((f & 1)) -eq 1 ] && echo $n; done || true`))
+	}
+	waitFor("every adapter down", 15*time.Second, func() bool { return adaptersUp() == "" })
+	if reach("443") {
+		t.Fatal("the network is down, the platform cannot be reached")
+	}
+
+	// Someone brings an adapter up: the guard reports it, leaves it up for the window, then closes it.
+	sh(t, "ip link set v0 up")
+	waitFor("the guard reports the adapter", 12*time.Second, func() bool {
+		select {
+		case action := <-events:
+			return action == "agent.isolation.network_up"
+		default:
+			return false
+		}
+	})
+	if !reach("443") {
+		t.Fatal("during the window the agent must be able to reach the platform")
+	}
+	if reach("9000") {
+		t.Fatal("during the window nothing but the platform may be reachable")
+	}
+	waitFor("the adapter is closed again", isolation.VerifyWindow+15*time.Second, func() bool { return !strings.Contains(adaptersUp(), "v0") })
+
+	// A restart: the firewall is empty (a reboot) and the new agent puts the lock back first.
+	stop()
+	sh(t, "nft delete table inet muninnward_isolation")
+	c = newController()
+	if !c.Isolated() {
+		t.Fatal("the isolation must survive a restart")
+	}
+	c.Resume(context.Background())
+	if out := sh(t, "nft list table inet muninnward_isolation"); !strings.Contains(out, "policy drop") || !strings.Contains(out, "10.97.0.2") {
+		t.Fatalf("the lock is not back: %s", out)
+	}
+
+	// Lifting brings the network and the open firewall back.
+	if err := c.Release(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if shOK("nft list table inet muninnward_isolation") {
+		t.Fatal("the lock must be removed")
+	}
+	waitFor("the adapters are back", 5*time.Second, func() bool { return strings.Contains(adaptersUp(), "v0") })
+	if !reach("9000") || !ping() {
+		t.Fatal("the machine must reach everything again")
+	}
+	if c.Isolated() {
+		t.Fatal("not isolated any more")
+	}
 }

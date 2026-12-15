@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+// Isolation cuts the machine off from the network and brings it back (see package isolation).
+type Isolation interface {
+	// Begin locks the firewall to the platform's gateway and takes the network down a moment
+	// later, when the answer to the order has been sent.
+	Begin(ctx context.Context, gateway []netip.Addr, port int) error
+	// Release lifts the isolation.
+	Release(ctx context.Context) error
+	Isolated() bool
+}
+
 // Responder is what an operating system does for an order. Each method does one thing, with fixed
 // programs and arguments (never through a shell), and returns ErrUnsupported for what it cannot
 // do. The checks that protect the machine (who may be locked, what may be blocked) are made before

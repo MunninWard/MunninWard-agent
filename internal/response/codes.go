@@ -50,6 +50,7 @@ const (
 	CodeCannotVerify  = "cannot_verify"
 	CodeTooWide       = "range_too_wide"
 	CodeOwnAddress    = "own_address"
+	CodeNoGateway     = "no_gateway" // the platform's address is not known, so isolating would be unsafe
 	CodeFailed        = "failed"
 	CodeInternalError = "internal_error"
 )

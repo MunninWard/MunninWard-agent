@@ -21,6 +21,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/config"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
+	"github.com/MunninWard/MunninWard-agent/internal/isolation"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
@@ -78,6 +79,8 @@ type Agent struct {
 	binarySHA256 string
 	// responder checks and carries out the platform's orders (nil until Run has an identity).
 	responder *response.Executor
+	// isolation cuts the machine off from the network (nil where the system cannot).
+	isolation *isolation.Controller
 	// modeForActions replaces the agent's mode for the checks before an order; only tests set it
 	// (a test gateway is not encrypted, which a prod agent would not connect to).
 	modeForActions func() string
@@ -161,6 +164,7 @@ func (a *Agent) Run(parent context.Context) error {
 	a.warnAboutMode()
 	a.hashBinary()
 	a.setupResponse()
+	a.setupIsolation(ctx)
 	// A key from an older version is encrypted once no older version can come back (see
 	// protectKey); while a new version waits for its confirmation that is not yet so.
 	if !a.Update.Pending {
@@ -179,6 +183,7 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "inventory loop", panicRestartDelay, a.inventoryLoop)
 	go logging.Supervise(ctx, "integrity loop", panicRestartDelay, a.integrityLoop)
 	go logging.Supervise(ctx, "response loop", panicRestartDelay, a.responseLoop)
+	go logging.Supervise(ctx, "isolation loop", panicRestartDelay, a.isolationLoop)
 	err = a.connectLoop(ctx)
 	if ctx.Err() != nil {
 		// Also when no connection was open to say it (the event is delivered at the next start).
@@ -293,6 +298,11 @@ func (a *Agent) connectLoop(ctx context.Context) error {
 		}
 		// Full jitter, so thousands of agents do not reconnect in the same second after an outage.
 		wait := time.Duration(rand.Int64N(int64(backoff))) + minBackoff
+		if a.isolated() {
+			// A network adapter that comes up on an isolated machine stays up only for a short
+			// while: the agent keeps trying, so that it can ask the platform what is the case.
+			wait = isolatedRetry
+		}
 		a.Logger.Warn("disconnected; reconnecting", "err", err, "in", wait.Round(time.Millisecond))
 		select {
 		case <-ctx.Done():

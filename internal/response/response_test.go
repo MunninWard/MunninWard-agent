@@ -403,10 +403,70 @@ func TestAFailingActionIsReportedAsFailedAndNotRemembered(t *testing.T) {
 	expect(t, h.run(BlockIP, Params{IP: "203.0.113.10"}), StateRefused, CodeUnsupported)
 }
 
-func TestIsolationIsNotCarriedOutByTheCore(t *testing.T) {
+type fakeIsolation struct {
+	isolated bool
+	begun    int
+	released int
+	gateway  []netip.Addr
+	port     int
+}
+
+func (f *fakeIsolation) Begin(_ context.Context, gateway []netip.Addr, port int) error {
+	f.begun++
+	f.isolated, f.gateway, f.port = true, gateway, port
+	return nil
+}
+func (f *fakeIsolation) Release(context.Context) error { f.released++; f.isolated = false; return nil }
+func (f *fakeIsolation) Isolated() bool                { return f.isolated }
+
+func TestIsolatingAndReleasing(t *testing.T) {
 	h := newHarness(t)
 	h.allow(PermIsolate)
+	// Without isolation support in the operating system the order is refused.
 	expect(t, h.run(Isolate, struct{}{}), StateRefused, CodeUnsupported)
+
+	iso := &fakeIsolation{}
+	h.executor.Isolation = iso
+	h.executor.Gateway = func() ([]netip.Addr, int) { return []netip.Addr{netip.MustParseAddr("198.51.100.20")}, 443 }
+	expect(t, h.run(Isolate, struct{}{}), StateDone, CodeOK)
+	if !iso.isolated || iso.port != 443 || len(iso.gateway) != 1 {
+		t.Fatalf("isolation = %+v", iso)
+	}
+	// The platform orders it again when an isolated machine connects: the network is cut again.
+	expect(t, h.run(Isolate, struct{}{}), StateDone, CodeOK)
+	if iso.begun != 2 {
+		t.Fatalf("begun = %d", iso.begun)
+	}
+	expect(t, h.run(Release, struct{}{}), StateDone, CodeOK)
+	if iso.isolated || iso.released != 1 {
+		t.Fatalf("isolation = %+v", iso)
+	}
+	// A machine that is not isolated is left as it is.
+	expect(t, h.run(Release, struct{}{}), StateDone, CodeUnchanged)
+	if iso.released != 1 {
+		t.Fatal("nothing to release")
+	}
+	// Without the platform's address the machine is not isolated: it could never be released.
+	h.executor.Gateway = func() ([]netip.Addr, int) { return nil, 0 }
+	expect(t, h.run(Isolate, struct{}{}), StateRefused, CodeNoGateway)
+	if iso.isolated {
+		t.Fatal("must not isolate without a gateway")
+	}
+}
+
+func TestIsolationNeedsItsOwnPermission(t *testing.T) {
+	h := newHarness(t)
+	h.executor.Isolation = &fakeIsolation{}
+	h.allow(PermBlockIP, PermKillSession, PermLockAccount)
+	expect(t, h.run(Isolate, struct{}{}), StateRefused, CodeNotAllowed)
+	expect(t, h.run(Release, struct{}{}), StateRefused, CodeNotAllowed)
+}
+
+func TestIsolationHasNoParameters(t *testing.T) {
+	h := newHarness(t)
+	h.allow(PermIsolate)
+	h.executor.Isolation = &fakeIsolation{}
+	expect(t, h.run(Isolate, Params{IP: "203.0.113.9"}), StateRefused, CodeParams)
 }
 
 func TestRestoreAndSweepBlocks(t *testing.T) {
@@ -465,30 +525,30 @@ func TestThePolicyFile(t *testing.T) {
 func TestACLIAllowsAndDenies(t *testing.T) {
 	dir := t.TempDir()
 	var out strings.Builder
-	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "block_ip,kill_session"}, &out); err != nil {
+	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "block_ip,kill_session"}, &out, Hooks{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "isolate"}, &out); err != nil {
+	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "isolate"}, &out, Hooks{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"deny", "kill_session"}, &out); err != nil {
+	if err := RunCLI(dir, identity.ModeProd, []string{"deny", "kill_session"}, &out, Hooks{}); err != nil {
 		t.Fatal(err)
 	}
 	policy, _ := LoadPolicy(dir)
 	if got := strings.Join(policy.Allowed, ","); got != "block_ip,isolate" {
 		t.Fatalf("allowed = %s", got)
 	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "reboot"}, &out); err == nil {
+	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "reboot"}, &out, Hooks{}); err == nil {
 		t.Fatal("an unknown action must be refused")
 	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"deny", "all"}, &out); err != nil {
+	if err := RunCLI(dir, identity.ModeProd, []string{"deny", "all"}, &out, Hooks{}); err != nil {
 		t.Fatal(err)
 	}
 	if policy, _ = LoadPolicy(dir); len(policy.Allowed) != 0 {
 		t.Fatalf("allowed = %v", policy.Allowed)
 	}
 	out.Reset()
-	if err := RunCLI(dir, identity.ModeDev, []string{"status"}, &out); err != nil || !strings.Contains(out.String(), "dev mode") {
+	if err := RunCLI(dir, identity.ModeDev, []string{"status"}, &out, Hooks{}); err != nil || !strings.Contains(out.String(), "dev mode") {
 		t.Fatalf("status = %q %v", out.String(), err)
 	}
 }

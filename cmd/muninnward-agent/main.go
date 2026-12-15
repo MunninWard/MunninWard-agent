@@ -27,6 +27,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/enroll"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/integrity"
+	"github.com/MunninWard/MunninWard-agent/internal/isolation"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
@@ -121,7 +122,9 @@ func main() {
 	case "uninstall":
 		err = uninstall(plat, store, args)
 	case "actions":
-		err = actions(store, args)
+		err = actions(plat, store, args)
+	case "isolation":
+		err = isolationCommand(ctx, plat, store, args)
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -137,12 +140,59 @@ func main() {
 
 // actions is `muninnward-agent actions ...`: what this machine allows the platform to order. It
 // runs on the machine as its administrator; the platform has no way to do it.
-func actions(store identity.Store, args []string) error {
+func actions(plat platform.Platform, store identity.Store, args []string) error {
 	mode := identity.ModeProd
 	if _, state, err := store.Load(); err == nil && state.Mode != "" {
 		mode = state.Mode
 	}
-	return response.RunCLI(store.Dir, mode, args, os.Stdout)
+	hooks := response.Hooks{
+		// The firewall lock of an isolated machine has to be back before the network is up at boot.
+		PolicyChanged: func(policy response.Policy) error {
+			locker, ok := plat.(platform.EarlyLocker)
+			if !ok {
+				return nil
+			}
+			if policy.Allows(response.PermIsolate) {
+				return locker.InstallEarlyLock(executablePath())
+			}
+			return locker.RemoveEarlyLock()
+		},
+		ReleaseIsolation: func() error {
+			controller, err := isolationController(plat, store)
+			if err != nil {
+				return err
+			}
+			return controller.Release(context.Background())
+		},
+	}
+	return response.RunCLI(store.Dir, mode, args, os.Stdout, hooks)
+}
+
+// isolationController gives access to the isolation of this machine from the command line.
+func isolationController(plat platform.Platform, store identity.Store) (*isolation.Controller, error) {
+	capable, ok := plat.(platform.IsolationCapable)
+	if !ok || capable.Network() == nil {
+		return nil, errors.New("this machine cannot be isolated")
+	}
+	controller := &isolation.Controller{Dir: store.Dir, Network: capable.Network(), Logger: logging.Logger()}
+	if err := controller.Open(); err != nil {
+		return nil, err
+	}
+	return controller, nil
+}
+
+// isolationCommand is `muninnward-agent isolation apply`, which the early boot unit runs: it puts
+// the firewall lock of an isolated machine back before the network is configured.
+func isolationCommand(ctx context.Context, plat platform.Platform, store identity.Store, args []string) error {
+	if len(args) != 1 || args[0] != "apply" {
+		return errors.New("usage: muninnward-agent isolation apply")
+	}
+	controller, err := isolationController(plat, store)
+	if err != nil {
+		return err
+	}
+	controller.Resume(ctx)
+	return nil
 }
 
 // executablePath is the running binary with symlinks resolved ("" when unknown: no updates).

@@ -11,6 +11,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/config"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/integrity"
+	"github.com/MunninWard/MunninWard-agent/internal/isolation"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
@@ -79,6 +80,19 @@ var ErrSystemShutdown = errors.New("the system is shutting down")
 // account, end a session, block an address). Where it is not, every order is refused.
 type ResponseCapable interface {
 	Responder() response.Responder
+}
+
+// IsolationCapable is implemented where the agent can cut the machine off from the network.
+type IsolationCapable interface {
+	// Network returns nil where it cannot.
+	Network() isolation.Network
+}
+
+// EarlyLocker is implemented where the firewall lock of an isolated machine must be put back
+// before the agent starts at boot. The machine's owner installs it with `actions allow isolate`.
+type EarlyLocker interface {
+	InstallEarlyLock(binary string) error
+	RemoveEarlyLock() error
 }
 
 // AccountLister is implemented where the agent can list the machine's user accounts.
