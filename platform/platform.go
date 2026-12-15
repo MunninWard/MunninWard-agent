@@ -16,6 +16,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
+	"github.com/MunninWard/MunninWard-agent/internal/watch"
 )
 
 // ErrNotSupported is returned for features an OS implementation does not have yet.
@@ -93,6 +94,13 @@ type IsolationCapable interface {
 type EarlyLocker interface {
 	InstallEarlyLock(binary string) error
 	RemoveEarlyLock() error
+}
+
+// PersistenceLister is implemented where the agent can list what persists on the machine: services,
+// scheduled jobs, autostart entries and the configuration files that matter. extraPaths are the
+// files the administrator asked to watch; the caller adds them, so a platform may ignore them.
+type PersistenceLister interface {
+	Persistence(ctx context.Context) (watch.Snapshot, error)
 }
 
 // AccountLister is implemented where the agent can list the machine's user accounts.

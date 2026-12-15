@@ -51,6 +51,14 @@ type Inventory struct {
 	IntervalSec int  `json:"intervalSec"`
 }
 
+// Persistence is the watch over services, scheduled jobs, autostart entries and configuration files
+// (agent 0.5.6). Paths are files the administrator asks to watch in addition to the built-in list.
+type Persistence struct {
+	Enabled     bool     `json:"enabled"`
+	IntervalSec int      `json:"intervalSec"`
+	Paths       []string `json:"paths,omitempty"`
+}
+
 type LogSource struct {
 	Type    string `json:"type"`
 	Enabled bool   `json:"enabled"`
@@ -83,7 +91,8 @@ type Config struct {
 		Load        Optional  `json:"load"`
 		Temperature Optional  `json:"temperature"`
 	} `json:"monitoring"`
-	Inventory *Inventory `json:"inventory,omitempty"`
+	Inventory   *Inventory   `json:"inventory,omitempty"`
+	Persistence *Persistence `json:"persistence,omitempty"`
 }
 
 // InventorySettings says whether the accounts are collected and how often (10 s to 1 h). Without
@@ -97,6 +106,20 @@ func (c Config) InventorySettings() (bool, time.Duration) {
 		seconds = 60
 	}
 	return c.Inventory.Enabled, time.Duration(min(max(seconds, 10), 3600)) * time.Second
+}
+
+// PersistenceSettings says whether services, scheduled jobs, autostart entries and configuration
+// files are watched, how often (1 min to 1 h) and which extra files. Without a setting they are,
+// every five minutes. A path that cannot be watched is left out here and noted in the snapshot.
+func (c Config) PersistenceSettings() (enabled bool, interval time.Duration, paths []string) {
+	if c.Persistence == nil {
+		return true, 5 * time.Minute, nil
+	}
+	seconds := c.Persistence.IntervalSec
+	if seconds <= 0 {
+		seconds = 300
+	}
+	return c.Persistence.Enabled, time.Duration(min(max(seconds, 60), 3600)) * time.Second, c.Persistence.Paths
 }
 
 // MetricsInterval is how often performance values are collected (at least 10 s).

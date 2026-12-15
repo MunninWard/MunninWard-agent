@@ -48,14 +48,22 @@ type Files interface {
 type Queue struct {
 	mu    sync.Mutex
 	files Files
+	// name is the file in the state directory.
+	name  string
 	state queueState
 }
 
 // OpenQueue reads the queue of an agent. A missing or damaged file starts an empty one; the
 // damage is returned so it can be logged.
 func OpenQueue(files Files, agentID string) (*Queue, error) {
-	queue := &Queue{files: files, state: queueState{AgentID: agentID}}
-	raw, err := files.ReadFile(queueFile)
+	return OpenQueueFile(files, agentID, queueFile)
+}
+
+// OpenQueueFile is OpenQueue for a queue kept in another file (the watch over services and files
+// has its own).
+func OpenQueueFile(files Files, agentID, name string) (*Queue, error) {
+	queue := &Queue{files: files, name: name, state: queueState{AgentID: agentID}}
+	raw, err := files.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return queue, nil
 	}
@@ -77,7 +85,7 @@ func (q *Queue) save() error {
 	if err != nil {
 		return fmt.Errorf("encode the account snapshot queue: %w", err)
 	}
-	return q.files.WriteFile(queueFile, encoded)
+	return q.files.WriteFile(q.name, encoded)
 }
 
 // Add queues a collected snapshot when it differs from the last one, or when nothing was sent for

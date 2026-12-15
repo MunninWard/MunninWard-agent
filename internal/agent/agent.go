@@ -74,6 +74,9 @@ type Agent struct {
 	// inventory holds account snapshots until the platform has them.
 	inventory           *inventory.Queue
 	pauseInventoryUntil time.Time
+	// persistence holds the lists of services, scheduled jobs and files until the platform has them.
+	persistence           *inventory.Queue
+	pausePersistenceUntil time.Time
 	// binarySHA256 is the hash of the program file this process started from; empty for a
 	// development build or when it could not be read (nothing is then reported to the platform).
 	binarySHA256 string
@@ -160,6 +163,7 @@ func (a *Agent) Run(parent context.Context) error {
 		// The queue starts empty; the next collection sends the current accounts again.
 		a.Logger.Error("could not read the account snapshot queue", "err", err)
 	}
+	a.openPersistenceQueue()
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
 	a.warnAboutMode()
 	a.hashBinary()
@@ -181,6 +185,7 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "sample loop", panicRestartDelay, a.sampleLoop)
 	go logging.Supervise(ctx, "collect loop", panicRestartDelay, a.collectLoop)
 	go logging.Supervise(ctx, "inventory loop", panicRestartDelay, a.inventoryLoop)
+	go logging.Supervise(ctx, "persistence loop", panicRestartDelay, a.persistenceLoop)
 	go logging.Supervise(ctx, "integrity loop", panicRestartDelay, a.integrityLoop)
 	go logging.Supervise(ctx, "response loop", panicRestartDelay, a.responseLoop)
 	go logging.Supervise(ctx, "isolation loop", panicRestartDelay, a.isolationLoop)

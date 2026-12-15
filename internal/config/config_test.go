@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 )
@@ -116,5 +117,24 @@ func TestVerifyReadsLogRulesAndRefusesInvalidOnes(t *testing.T) {
 	key, signed = signedConfig(t, `{"schemaVersion":1,"logs":{"enabled":false,"minSeverity":"","sources":[]}}`)
 	if _, err := Verify(key, "a1", signed); err != nil {
 		t.Fatalf("disabled logs should not be validated: %v", err)
+	}
+}
+
+func TestPersistenceSettingsDefaultToOnEveryFiveMinutes(t *testing.T) {
+	enabled, interval, paths := Config{}.PersistenceSettings()
+	if !enabled || interval != 5*time.Minute || len(paths) != 0 {
+		t.Fatalf("default: %v %v %v", enabled, interval, paths)
+	}
+	c := Config{Persistence: &Persistence{Enabled: true, IntervalSec: 5, Paths: []string{"/opt/app/app.conf"}}}
+	if _, interval, paths := c.PersistenceSettings(); interval != time.Minute || len(paths) != 1 {
+		t.Fatalf("an interval below a minute is a minute: %v %v", interval, paths)
+	}
+	c.Persistence.IntervalSec = 999999
+	if _, interval, _ := c.PersistenceSettings(); interval != time.Hour {
+		t.Fatalf("an interval above an hour is an hour: %v", interval)
+	}
+	c.Persistence.Enabled = false
+	if enabled, _, _ := c.PersistenceSettings(); enabled {
+		t.Fatal("a disabled watch is enabled")
 	}
 }

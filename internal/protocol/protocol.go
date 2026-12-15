@@ -72,6 +72,9 @@ type AuthOK struct {
 const (
 	FeatureMode      = "mode"      // heartbeat.mode
 	FeatureInventory = "inventory" // inventory.snapshot
+	// FeaturePersistence: the platform takes persistence.snapshot (services, scheduled jobs,
+	// autostart entries and configuration files).
+	FeaturePersistence = "persistence"
 	// FeatureIntegrity: the platform checks the hash of the agent's program file against the
 	// signed release (heartbeat.binarySha256 and heartbeat.platform).
 	FeatureIntegrity = "integrity"
@@ -233,6 +236,18 @@ const ErrorInvalidInventory = "invalid_inventory"
 // InventorySignaturePayload is what the agent signs for a snapshot.
 func InventorySignaturePayload(agentID string, s InventorySnapshot) string {
 	return fmt.Sprintf("muninnward-agent-inventory:v%d:%s:%d:%d:%s:%s", Version, agentID, s.Seq, s.TakenAt, s.PreviousHash, s.Hash)
+}
+
+// PersistenceSnapshot is what persists on the machine at one moment (gateway feature "persistence"):
+// the same envelope as InventorySnapshot, with its own signature prefix and error code.
+type PersistenceSnapshot = InventorySnapshot
+
+// ErrorInvalidPersistence is the error code for a persistence snapshot that will never be accepted.
+const ErrorInvalidPersistence = "invalid_persistence"
+
+// PersistenceSignaturePayload is what the agent signs for a persistence snapshot.
+func PersistenceSignaturePayload(agentID string, s PersistenceSnapshot) string {
+	return fmt.Sprintf("muninnward-agent-persistence:v%d:%s:%d:%d:%s:%s", Version, agentID, s.Seq, s.TakenAt, s.PreviousHash, s.Hash)
 }
 
 // LogsBatch sends buffered events (threshold alerts, later system logs). The gateway answers
