@@ -148,6 +148,17 @@ vulnerabilities (only if the operator has turned that on). Turn it off or change
 (`exposure`). Linux reads `/proc` and dpkg, apk or rpm; Windows reads the owner-PID tables and the uninstall registry keys;
 macOS reads `lsof`, `/Applications` and Homebrew. Details: `docs/agent-protocol.md` in the main repository.
 
+## Security checks (0.5.8)
+
+The agent checks how well the machine is hardened and sends one result per check (passing, failing, unknown or not
+applicable, with one short word it found), every hour. **It only reads settings; it never changes anything.** The platform
+reports what fails and what gets worse, and admins and managers can accept a failing check with a reason. Checks: SSH root
+login, empty passwords and password logins (only where an SSH server runs), the host firewall, disk encryption (Linux and
+macOS; Windows stays unknown), antivirus (Windows), AppArmor or SELinux (Linux), Gatekeeper and SIP (macOS), UAC, LSA
+protection, RDP network-level authentication and SMBv1 (Windows), Secure Boot and automatic updates. A check the agent cannot
+read is unknown, never passing. Turn it off or change the interval in the machine's settings (`posture`). Details:
+`docs/agent-protocol.md` in the main repository.
+
 ## Releasing
 
 The agent stays on `0.5.x` (`0.5.1`, `0.5.2`, …). Do not raise it to `0.6.0` without an explicit
