@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -258,5 +259,41 @@ func TestKeyIsProtectedOnlyOnceNoOlderVersionCanReturn(t *testing.T) {
 	}
 	if loaded, _, err := (identity.Store{Dir: store2.Dir, Protector: reverser{}}).Load(); err != nil || loaded == nil {
 		t.Fatalf("the encrypted key must load: %v", err)
+	}
+}
+
+func TestHeartbeatCarriesTheHashOfTheProgramFileOnlyWhereItCanBeChecked(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "agent")
+	if err := os.WriteFile(file, []byte("the released program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want, err := integrity.HashFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		features []string
+		version  string
+		hashed   bool
+	}{
+		"a release on a platform that checks": {[]string{protocol.FeatureIntegrity}, "0.5.4", true},
+		"a platform that does not check":      {nil, "0.5.4", false},
+		"a development build":                 {[]string{protocol.FeatureIntegrity}, "0.5.4-dev", false},
+	} {
+		gateway := &fakeGateway{features: c.features}
+		a, _ := setup(t, gateway)
+		a.Binary, a.Version = file, c.version
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { _ = a.Run(ctx) }()
+		var beat protocol.Heartbeat
+		_ = json.Unmarshal(waitFor(t, gateway.received, "heartbeat").Payload, &beat)
+		cancel()
+		a.running.Wait()
+		if c.hashed && (beat.BinarySHA256 != want || beat.Platform != runtime.GOOS+"/"+runtime.GOARCH) {
+			t.Errorf("%s: heartbeat %+v", name, beat)
+		}
+		if !c.hashed && (beat.BinarySHA256 != "" || beat.Platform != "") {
+			t.Errorf("%s: the hash must not be sent: %+v", name, beat)
+		}
 	}
 }

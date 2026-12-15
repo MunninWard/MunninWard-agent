@@ -72,6 +72,9 @@ type AuthOK struct {
 const (
 	FeatureMode      = "mode"      // heartbeat.mode
 	FeatureInventory = "inventory" // inventory.snapshot
+	// FeatureIntegrity: the platform checks the hash of the agent's program file against the
+	// signed release (heartbeat.binarySha256 and heartbeat.platform).
+	FeatureIntegrity = "integrity"
 )
 
 // KeyRotated confirms the new public key is now the agent's key.
@@ -138,6 +141,11 @@ type Heartbeat struct {
 	UptimeSec            int64   `json:"uptimeSec"`
 	// Mode is prod or dev; only sent to a gateway with the "mode" feature.
 	Mode string `json:"mode,omitempty"`
+	// BinarySHA256 is the SHA-256 (hex) of the program file the agent started from, and Platform
+	// is "<goos>/<goarch>"; only sent to a gateway with the "integrity" feature, and only by a
+	// released version (a development build is rebuilt all the time).
+	BinarySHA256 string `json:"binarySha256,omitempty"`
+	Platform     string `json:"platform,omitempty"`
 }
 
 type ConfigGet struct {

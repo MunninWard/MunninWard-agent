@@ -60,6 +60,24 @@ func (a *Agent) checkIntegrity(checker *integrity.Checker, atStart bool) {
 	})
 }
 
+// hashBinary takes the SHA-256 of the program file this process started from. The platform
+// compares it with the signed release of this version. A development build is rebuilt all the
+// time and has no release to compare with, so it reports nothing.
+func (a *Agent) hashBinary() {
+	if a.Binary == "" || !integrity.IsRelease(a.Version) {
+		return
+	}
+	_ = logging.Catch("hash the program file", func() error {
+		hash, err := integrity.HashFile(a.Binary)
+		if err != nil {
+			a.Logger.Warn("could not hash the program file; the platform cannot check it", "err", err)
+			return nil
+		}
+		a.binarySHA256 = hash
+		return nil
+	})
+}
+
 // protectKey has the operating system encrypt a key that is stored as plain base64 (Windows).
 // It runs only when the previous version cannot be put back: an update that is not confirmed yet
 // can still roll back, and the old version cannot read the protected file. A failure is reported

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -195,8 +196,14 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 		if slices.Contains(ok.Features, protocol.FeatureMode) {
 			mode = a.state.Mode
 		}
+		var binarySHA, platformName string
+		if slices.Contains(ok.Features, protocol.FeatureIntegrity) && a.binarySHA256 != "" {
+			binarySHA, platformName = a.binarySHA256, runtime.GOOS+"/"+runtime.GOARCH
+		}
 		return a.send(ctx, conn, "heartbeat", "", protocol.Heartbeat{
 			Mode:                 mode,
+			BinarySHA256:         binarySHA,
+			Platform:             platformName,
 			AgentVersion:         &version,
 			AppliedConfigVersion: appliedPtr,
 			Buffered:             a.buffer.Pending(),

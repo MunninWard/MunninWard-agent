@@ -72,6 +72,9 @@ type Agent struct {
 	// inventory holds account snapshots until the platform has them.
 	inventory           *inventory.Queue
 	pauseInventoryUntil time.Time
+	// binarySHA256 is the hash of the program file this process started from; empty for a
+	// development build or when it could not be read (nothing is then reported to the platform).
+	binarySHA256 string
 	// stopRecorded: the event that says why the agent stops was written (once).
 	stopRecorded atomic.Bool
 	// running counts the Run calls under way: a stopping agent still writes its last events, so
@@ -148,6 +151,7 @@ func (a *Agent) Run(parent context.Context) error {
 	}
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
 	a.warnAboutMode()
+	a.hashBinary()
 	// A key from an older version is encrypted once no older version can come back (see
 	// protectKey); while a new version waits for its confirmation that is not yet so.
 	if !a.Update.Pending {
