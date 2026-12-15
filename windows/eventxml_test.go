@@ -60,6 +60,30 @@ func TestNamedEventData(t *testing.T) {
 	}
 }
 
+func TestSubjectIsSentOnlyWhereItNamesWhoActed(t *testing.T) {
+	event := func(id string) string {
+		return `<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-Security-Auditing'/><EventID>` + id +
+			`</EventID><Level>0</Level><Keywords>0x8020000000000000</Keywords><TimeCreated SystemTime='2026-12-02T10:16:00.000Z'/><Channel>Security</Channel><Computer>WEB-01</Computer></System>` +
+			`<EventData><Data Name='SubjectUserName'>carol</Data><Data Name='TargetUserName'>dave</Data><Data Name='TargetServerName'>db-1</Data>` +
+			`<Data Name='ClientAddress'>203.0.113.9</Data><Data Name='AccountName'>erin</Data><Data Name='ProcessName'>C:\\x.exe</Data></EventData></Event>`
+	}
+	for id, wantSubject := range map[string]bool{"4648": true, "4720": true, "4738": true, "4624": false, "4625": false, "4634": false} {
+		record, err := parseEventXML(event(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got := record.Winlog["SubjectUserName"]; got != wantSubject {
+			t.Errorf("event %s: subject sent = %v", id, got)
+		}
+		if record.Winlog["TargetServerName"] != "db-1" || record.Winlog["ClientAddress"] != "203.0.113.9" || record.Winlog["AccountName"] != "erin" {
+			t.Errorf("event %s: winlog %+v", id, record.Winlog)
+		}
+		if _, got := record.Winlog["ProcessName"]; got {
+			t.Errorf("event %s: an unlisted value was kept", id)
+		}
+	}
+}
+
 func TestRoutineLogons(t *testing.T) {
 	logon := func(data map[string]string) eventRecord {
 		return eventRecord{Channel: "Security", EventID: 4624, Winlog: data}
@@ -75,5 +99,20 @@ func TestRoutineLogons(t *testing.T) {
 	}
 	if logon(map[string]string{"LogonType": "10", "TargetUserName": "alice"}).routineLogon() {
 		t.Error("a remote desktop logon is not routine")
+	}
+	// The same filter keeps the logoffs of services and computers out.
+	logoff := eventRecord{Channel: "Security", EventID: 4634, Winlog: map[string]string{"LogonType": "5", "TargetUserName": "SYSTEM"}}
+	if !logoff.routineLogon() {
+		t.Error("a service logoff is routine")
+	}
+	logoff.Winlog = map[string]string{"LogonType": "10", "TargetUserName": "alice"}
+	if logoff.routineLogon() {
+		t.Error("a remote desktop logoff is not routine")
+	}
+	explicit := func(subject string) eventRecord {
+		return eventRecord{Channel: "Security", EventID: 4648, Winlog: map[string]string{"SubjectUserName": subject, "TargetUserName": "alice"}}
+	}
+	if !explicit("WEB-01$").routineLogon() || explicit("bob").routineLogon() {
+		t.Error("explicit credentials count as routine only for a computer account")
 	}
 }
