@@ -293,6 +293,11 @@ func (p *Platform) Accounts(context.Context) (inventory.Snapshot, error) {
 		return strings.HasPrefix(problem, "group")
 	})
 	addRights(&snapshot, groups, groupsKnown, sources)
+	if sessions, err := loggedOnSessions(); err != nil {
+		snapshot.Note("sessions_unreadable")
+	} else {
+		snapshot.Sessions = sessions
+	}
 	for _, problem := range collected.Problems {
 		snapshot.Incomplete(problem)
 	}

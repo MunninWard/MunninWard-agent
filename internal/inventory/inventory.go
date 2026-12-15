@@ -70,6 +70,9 @@ type Snapshot struct {
 	Complete bool `json:"complete"`
 	// Problems names what could not be read, never account data.
 	Problems []string `json:"problems,omitempty"`
+	// Sessions are who is logged in now (agent 0.5.3). nil: the machine could not read them, which
+	// the platform never takes for "nobody".
+	Sessions []Session `json:"sessions"`
 }
 
 // Incomplete marks the snapshot as partial and says why.
@@ -109,6 +112,7 @@ func Encode(snapshot Snapshot) (data []byte, hash string, err error) {
 
 func normalize(snapshot Snapshot) Snapshot {
 	out := Snapshot{Complete: snapshot.Complete, Problems: slices.Clone(snapshot.Problems)}
+	out.Sessions = normalizeSessions(snapshot.Sessions, &out)
 	out.Accounts = make([]Account, 0, len(snapshot.Accounts))
 	for _, account := range snapshot.Accounts {
 		account.ID, account.Name = clip(account.ID), clip(account.Name)

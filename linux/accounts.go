@@ -4,9 +4,12 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
@@ -66,5 +69,34 @@ func (p *Platform) Accounts(context.Context) (inventory.Snapshot, error) {
 		rights.GroupIDs = groupIDs(files.group)
 	}
 	inventory.AddUnixRights(&snapshot, rights)
+	p.addSessions(&snapshot)
 	return snapshot, nil
+}
+
+// addSessions reads who is logged in from utmp. A machine without the file has nobody logged in;
+// one that cannot be read has sessions that are unknown (never "none").
+func (p *Platform) addSessions(snapshot *inventory.Snapshot) {
+	data, err := os.ReadFile(p.hostPath("/var/run/utmp"))
+	if errors.Is(err, fs.ErrNotExist) {
+		snapshot.Sessions = []inventory.Session{}
+		return
+	}
+	if err != nil {
+		snapshot.Note("sessions_unreadable")
+		return
+	}
+	// The processes of a host that is read through a container are not ours to look at.
+	var alive func(pid int) bool
+	if p.root == "" {
+		alive = func(pid int) bool {
+			_, err := os.Stat("/proc/" + strconv.Itoa(pid))
+			return err == nil
+		}
+	}
+	sessions, err := inventory.ParseUtmp(data, alive)
+	if err != nil {
+		snapshot.Note("sessions_unreadable")
+		return
+	}
+	snapshot.Sessions = sessions
 }

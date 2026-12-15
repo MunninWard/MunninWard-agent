@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"time"
@@ -63,5 +64,25 @@ func (p *Platform) Accounts(ctx context.Context) (inventory.Snapshot, error) {
 		rights.GroupIDs = groupIDs(groups)
 	}
 	inventory.AddUnixRights(&snapshot, rights)
+	addSessions(&snapshot)
 	return snapshot, nil
+}
+
+// addSessions reads who is logged in from utmpx. What cannot be read is unknown, never "nobody".
+func addSessions(snapshot *inventory.Snapshot) {
+	data, err := os.ReadFile("/var/run/utmpx")
+	if errors.Is(err, fs.ErrNotExist) {
+		snapshot.Sessions = []inventory.Session{}
+		return
+	}
+	if err != nil {
+		snapshot.Note("sessions_unreadable")
+		return
+	}
+	sessions, err := inventory.ParseUtmpx(data)
+	if err != nil {
+		snapshot.Note("sessions_unreadable")
+		return
+	}
+	snapshot.Sessions = sessions
 }
