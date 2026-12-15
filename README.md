@@ -113,6 +113,24 @@ can still use the key and change the agent: these checks find careless changes, 
 Updates are manual: **Update to X** on the agent's page. The agent verifies the signed release
 with the key built into it, and rolls back by itself if the new version does not come up.
 
+## Actions: the platform acts on the machine (0.5.5)
+
+The platform can lock an account, end a session, block an address and isolate the machine, but only what you allow here:
+
+```
+muninnward-agent actions status
+muninnward-agent actions allow lock_account,kill_session,block_ip,isolate   # or: all
+muninnward-agent actions deny isolate
+muninnward-agent actions release-isolation
+```
+
+Nothing is allowed by default. The setting is a file (`actions.json`) only the service account can change, and the platform
+can never switch an action on or widen it. An agent in `dev` mode never carries out an action. Never root or
+Administrator, never the last administrator and never the platform's own address. Isolating shuts down every network
+adapter behind a firewall lock that only lets the agent's own connection to the platform through, and it is put back if
+an adapter comes up or the machine restarts. `release-isolation` ends it from the machine. Protocol and limits:
+`docs/agent-protocol.md` and `docs/security.md` in the main repository.
+
 ## Releasing
 
 The agent stays on `0.5.x` (`0.5.1`, `0.5.2`, …). Do not raise it to `0.6.0` without an explicit
