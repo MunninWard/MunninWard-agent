@@ -11,7 +11,8 @@ import (
 )
 
 // secretFiles in the state directory that only the service account may read.
-var secretFiles = []string{"agent.key", "agent.key.next", "identity.json"}
+// The actions file is on the list because who may change it decides what the platform may order.
+var secretFiles = []string{"agent.key", "agent.key.next", "identity.json", "actions.json", "actions-state.json"}
 
 // commonProblems checks who may read the key and the identity, who may change the state directory
 // and who may replace the program file. It needs no platform knowledge beyond Unix file modes.

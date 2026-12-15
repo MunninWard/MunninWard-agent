@@ -24,6 +24,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/internal/thresholds"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
 	"github.com/MunninWard/MunninWard-agent/platform"
@@ -75,6 +76,13 @@ type Agent struct {
 	// binarySHA256 is the hash of the program file this process started from; empty for a
 	// development build or when it could not be read (nothing is then reported to the platform).
 	binarySHA256 string
+	// responder checks and carries out the platform's orders (nil until Run has an identity).
+	responder *response.Executor
+	// modeForActions replaces the agent's mode for the checks before an order; only tests set it
+	// (a test gateway is not encrypted, which a prod agent would not connect to).
+	modeForActions func() string
+	// orders counts the orders being handled.
+	orders atomic.Int32
 	// stopRecorded: the event that says why the agent stops was written (once).
 	stopRecorded atomic.Bool
 	// running counts the Run calls under way: a stopping agent still writes its last events, so
@@ -152,6 +160,7 @@ func (a *Agent) Run(parent context.Context) error {
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
 	a.warnAboutMode()
 	a.hashBinary()
+	a.setupResponse()
 	// A key from an older version is encrypted once no older version can come back (see
 	// protectKey); while a new version waits for its confirmation that is not yet so.
 	if !a.Update.Pending {
@@ -169,6 +178,7 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "collect loop", panicRestartDelay, a.collectLoop)
 	go logging.Supervise(ctx, "inventory loop", panicRestartDelay, a.inventoryLoop)
 	go logging.Supervise(ctx, "integrity loop", panicRestartDelay, a.integrityLoop)
+	go logging.Supervise(ctx, "response loop", panicRestartDelay, a.responseLoop)
 	err = a.connectLoop(ctx)
 	if ctx.Err() != nil {
 		// Also when no connection was open to say it (the event is delivered at the next start).

@@ -200,7 +200,13 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 		if slices.Contains(ok.Features, protocol.FeatureIntegrity) && a.binarySHA256 != "" {
 			binarySHA, platformName = a.binarySHA256, runtime.GOOS+"/"+runtime.GOARCH
 		}
+		var actions *[]string
+		if slices.Contains(ok.Features, protocol.FeatureResponse) {
+			list := a.allowedActions()
+			actions = &list
+		}
 		return a.send(ctx, conn, "heartbeat", "", protocol.Heartbeat{
+			Actions:              actions,
 			Mode:                 mode,
 			BinarySHA256:         binarySHA,
 			Platform:             platformName,
@@ -395,6 +401,8 @@ func (a *Agent) handle(ctx context.Context, conn *websocket.Conn, frame protocol
 			return nil
 		}
 		return a.startUpdate(ctx, conn, offer)
+	case "action.order":
+		a.handleOrder(ctx, conn, frame)
 	case "revoked":
 		return ErrRevoked
 	}

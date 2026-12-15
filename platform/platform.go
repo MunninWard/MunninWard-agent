@@ -14,6 +14,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/response"
 )
 
 // ErrNotSupported is returned for features an OS implementation does not have yet.
@@ -73,6 +74,12 @@ type ShutdownReporter interface {
 // ErrSystemShutdown is the cause of the context the service runner cancels when the machine is
 // shutting down (Windows tells a shutdown from a stop of the service).
 var ErrSystemShutdown = errors.New("the system is shutting down")
+
+// ResponseCapable is implemented where the agent can carry out the platform's orders (lock an
+// account, end a session, block an address). Where it is not, every order is refused.
+type ResponseCapable interface {
+	Responder() response.Responder
+}
 
 // AccountLister is implemented where the agent can list the machine's user accounts.
 type AccountLister interface {

@@ -29,6 +29,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/integrity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
@@ -59,7 +60,7 @@ Usage:
       Show the identity and a current measurement.
   muninnward-agent uninstall [--purge]
       Remove the service (--purge also deletes the key and identity).
-  muninnward-agent version
+` + response.CLIUsage + `  muninnward-agent version
 `
 
 func main() {
@@ -119,6 +120,8 @@ func main() {
 		err = status(ctx, plat, store)
 	case "uninstall":
 		err = uninstall(plat, store, args)
+	case "actions":
+		err = actions(store, args)
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -130,6 +133,16 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+}
+
+// actions is `muninnward-agent actions ...`: what this machine allows the platform to order. It
+// runs on the machine as its administrator; the platform has no way to do it.
+func actions(store identity.Store, args []string) error {
+	mode := identity.ModeProd
+	if _, state, err := store.Load(); err == nil && state.Mode != "" {
+		mode = state.Mode
+	}
+	return response.RunCLI(store.Dir, mode, args, os.Stdout)
 }
 
 // executablePath is the running binary with symlinks resolved ("" when unknown: no updates).

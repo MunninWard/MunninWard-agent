@@ -75,7 +75,35 @@ const (
 	// FeatureIntegrity: the platform checks the hash of the agent's program file against the
 	// signed release (heartbeat.binarySha256 and heartbeat.platform).
 	FeatureIntegrity = "integrity"
+	// FeatureResponse: the platform may order actions on the machine (action.order, answered with
+	// action.result) and the heartbeat says which ones the machine allows (heartbeat.actions).
+	FeatureResponse = "response"
 )
+
+// ActionOrder is an action the platform asks the agent to carry out (gateway feature "response").
+// Params stays raw: the signature covers its canonical form, computed from exactly what was
+// received. The agent refuses an order that is not signed with the pinned key, is out of date,
+// was seen before, or is for something the machine does not allow.
+type ActionOrder struct {
+	ID        string          `json:"id"`
+	Action    string          `json:"action"`
+	Params    json.RawMessage `json:"params"`
+	IssuedAt  int64           `json:"issuedAt"`  // Unix milliseconds
+	ExpiresAt int64           `json:"expiresAt"` // Unix milliseconds
+	Signature string          `json:"signature"`
+}
+
+// ActionOrderSignaturePayload is the text the platform signs (with the pinned configuration key)
+// for an order. The prefix keeps a signature for an order from ever passing as one for a
+// configuration or anything else.
+func ActionOrderSignaturePayload(agentID string, order ActionOrder) (string, error) {
+	canonical, err := CanonicalJSON(order.Params)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("muninnward-agent-order:v%d:%s:%s:%s:%d:%d:%s",
+		Version, agentID, order.ID, order.Action, order.IssuedAt, order.ExpiresAt, canonical), nil
+}
 
 // KeyRotated confirms the new public key is now the agent's key.
 type KeyRotated struct {
@@ -146,6 +174,9 @@ type Heartbeat struct {
 	// released version (a development build is rebuilt all the time).
 	BinarySHA256 string `json:"binarySha256,omitempty"`
 	Platform     string `json:"platform,omitempty"`
+	// Actions are the orders this machine allows (feature "response"); an empty list says that it
+	// allows none (also in dev mode). nil: the gateway does not know the feature.
+	Actions *[]string `json:"actions,omitempty"`
 }
 
 type ConfigGet struct {
@@ -164,6 +195,15 @@ type UpdateStatus struct {
 	Version string  `json:"version"`
 	State   string  `json:"state"`
 	Detail  *string `json:"detail"`
+}
+
+// ActionResult is the agent's answer to an order. State is done, refused (the agent would not
+// do it) or failed (it tried and could not); Code is a short fixed word (see internal/response),
+// never anything about the account or address.
+type ActionResult struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Code  string `json:"code"`
 }
 
 type Status struct {
