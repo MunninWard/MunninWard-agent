@@ -6,7 +6,10 @@ import (
 	"context"
 
 	"github.com/MunninWard/MunninWard-agent/internal/watch"
+	"github.com/MunninWard/MunninWard-agent/platform"
 )
+
+var _ platform.PersistenceLister = (*Platform)(nil)
 
 // Persistence lists services, scheduled jobs, autostart entries and the configuration files that
 // matter, from /etc and the home directories (the host's when run in a container).
