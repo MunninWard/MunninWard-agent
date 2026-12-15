@@ -140,6 +140,14 @@ interval or add files to watch in the machine's settings in the platform (`persi
 services and the task files; macOS reads launchd, crontabs and login items. Details: `docs/agent-protocol.md` in the main
 repository.
 
+## Ports and packages (0.5.7)
+
+The agent reports the ports the machine listens on (the program that owns each, never its command line) and the packages it
+has installed, every five minutes. The platform reports a new listening port and can match the packages against known
+vulnerabilities (only if the operator has turned that on). Turn it off or change the interval in the machine's settings
+(`exposure`). Linux reads `/proc` and dpkg, apk or rpm; Windows reads the owner-PID tables and the uninstall registry keys;
+macOS reads `lsof`, `/Applications` and Homebrew. Details: `docs/agent-protocol.md` in the main repository.
+
 ## Releasing
 
 The agent stays on `0.5.x` (`0.5.1`, `0.5.2`, …). Do not raise it to `0.6.0` without an explicit
