@@ -131,6 +131,15 @@ adapter behind a firewall lock that only lets the agent's own connection to the 
 an adapter comes up or the machine restarts. `release-isolation` ends it from the machine. Protocol and limits:
 `docs/agent-protocol.md` and `docs/security.md` in the main repository.
 
+## Persistence (0.5.6)
+
+The agent lists what lets a program come back (services, scheduled jobs, autostart entries) and a few key files (`sshd_config`,
+PAM, `ld.so.preload`, the hosts file, shell start files) every five minutes. A file is sent as a checksum, a command line only
+after URL logins, passwords and tokens are masked. The platform reports what is new or changes. Turn it off, change the
+interval or add files to watch in the machine's settings in the platform (`persistence`). Windows reads the registry,
+services and the task files; macOS reads launchd, crontabs and login items. Details: `docs/agent-protocol.md` in the main
+repository.
+
 ## Releasing
 
 The agent stays on `0.5.x` (`0.5.1`, `0.5.2`, …). Do not raise it to `0.6.0` without an explicit
