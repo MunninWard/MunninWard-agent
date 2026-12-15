@@ -60,7 +60,7 @@ Usage:
   muninnward-agent status
       Show the identity and a current measurement.
   muninnward-agent uninstall [--purge]
-      Remove the service (--purge also deletes the key and identity).
+      Remove the service (--purge also deletes the key, the identity and everything else the agent stored).
 ` + response.CLIUsage + `  muninnward-agent version
 `
 
@@ -401,8 +401,8 @@ func uninstall(plat platform.Platform, store identity.Store, args []string) erro
 		return fmt.Errorf("uninstall service: %w", err)
 	}
 	if *purge {
-		if err := store.Remove(); err != nil {
-			return fmt.Errorf("remove identity: %w", err)
+		if err := store.Purge(); err != nil {
+			return fmt.Errorf("remove the agent's data: %w", err)
 		}
 	}
 	return nil

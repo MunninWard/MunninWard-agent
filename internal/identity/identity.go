@@ -311,6 +311,29 @@ func (s Store) Remove() error {
 	return nil
 }
 
+// Purge deletes everything the agent has stored: the key and identity, and with them the cached
+// configuration, queued reports and what the machine's owner allowed the platform to order, so a
+// later installation starts from nothing. A directory that is not the agent's own (a state
+// directory set to something shared) only loses the key and identity.
+func (s Store) Purge() error {
+	if err := s.Remove(); err != nil {
+		return err
+	}
+	// The agent's own directory is named for it, or lies directly in one that is (MuninnWard/agent).
+	dir := filepath.Clean(s.Dir)
+	if !strings.Contains(strings.ToLower(filepath.Base(dir)), "muninnward") && !strings.EqualFold(filepath.Base(filepath.Dir(dir)), "muninnward") {
+		return nil
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove the state directory: %w", err)
+	}
+	// The vendor directory above it goes too when nothing else is in it.
+	if parent := filepath.Dir(dir); strings.EqualFold(filepath.Base(parent), "muninnward") {
+		_ = os.Remove(parent)
+	}
+	return nil
+}
+
 // WriteFile writes a file inside the state directory atomically (used for cached config).
 func (s Store) WriteFile(name string, data []byte) error {
 	if err := s.ensureDir(); err != nil {

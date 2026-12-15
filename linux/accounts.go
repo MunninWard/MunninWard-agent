@@ -80,7 +80,13 @@ func (p *Platform) Accounts(context.Context) (inventory.Snapshot, error) {
 func (p *Platform) addSessions(snapshot *inventory.Snapshot) {
 	data, err := os.ReadFile(p.hostPath("/var/run/utmp"))
 	if errors.Is(err, fs.ErrNotExist) {
-		snapshot.Sessions = []inventory.Session{}
+		// Newer distributions have no utmp at all; systemd knows who is logged in.
+		sessions, logindErr := p.logindSessions()
+		if logindErr != nil {
+			snapshot.Note("sessions_unreadable")
+			return
+		}
+		snapshot.Sessions = sessions
 		return
 	}
 	if err != nil {

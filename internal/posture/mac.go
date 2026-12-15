@@ -8,6 +8,7 @@ import (
 // The programs the macOS checks run, always by their full path.
 const (
 	defaultsTool  = "/usr/bin/defaults"
+	firewallTool  = "/usr/libexec/ApplicationFirewall/socketfilterfw"
 	fdesetupTool  = "/usr/bin/fdesetup"
 	spctlTool     = "/usr/sbin/spctl"
 	csrutilTool   = "/usr/bin/csrutil"
@@ -36,6 +37,17 @@ func (e Env) run(ctx context.Context, program string, args ...string) (string, b
 
 // macFirewall reads the application firewall's global state: 0 off, 1 on, 2 block all.
 func (e Env) macFirewall(ctx context.Context, snapshot *Snapshot) {
+	// Newer macOS no longer keeps the state in a preference file, so the firewall's own tool is asked first.
+	if out, ok := e.run(ctx, firewallTool, "--getglobalstate"); ok {
+		switch {
+		case strings.Contains(out, "State = 0"):
+			snapshot.Add(FirewallEnabled, Fail, "off")
+			return
+		case strings.Contains(out, "State = 1"), strings.Contains(out, "State = 2"):
+			snapshot.Add(FirewallEnabled, Pass, "on")
+			return
+		}
+	}
 	out, ok := e.run(ctx, defaultsTool, "read", "/Library/Preferences/com.apple.alf", "globalstate")
 	switch {
 	case !ok:

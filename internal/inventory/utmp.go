@@ -29,16 +29,17 @@ const (
 )
 
 const (
-	// struct utmpx of macOS (LP64): user, id, line, pid, type, then the time and host after padding.
-	utmpxSize     = 640
+	// struct utmpx as macOS writes it to /var/run/utmpx: user, id, line, pid, type, a 32-bit time (also on
+	// 64-bit machines), host and padding.
+	utmpxSize     = 628
 	utmpxUser     = 0
 	utmpxUserLen  = 256
 	utmpxLine     = 260
 	utmpxLineLen  = 32
 	utmpxPID      = 292
 	utmpxType     = 296
-	utmpxTimeSecs = 304
-	utmpxHost     = 320
+	utmpxTimeSecs = 300
+	utmpxHost     = 308
 	utmpxHostLen  = 256
 )
 
@@ -67,6 +68,11 @@ func kindOf(line, host string) string {
 	default:
 		return SessionLocal
 	}
+}
+
+// UnixSession describes a login on a terminal that was read from somewhere other than utmp.
+func UnixSession(user, line, host string, seconds int64) Session {
+	return unixSession(user, line, host, seconds)
 }
 
 func unixSession(user, line, host string, seconds int64) Session {
@@ -118,7 +124,7 @@ func ParseUtmpx(data []byte) ([]Session, error) {
 		user := cString(record[utmpxUser : utmpxUser+utmpxUserLen])
 		line := cString(record[utmpxLine : utmpxLine+utmpxLineLen])
 		host := cString(record[utmpxHost : utmpxHost+utmpxHostLen])
-		seconds := int64(binary.LittleEndian.Uint64(record[utmpxTimeSecs:]))
+		seconds := int64(binary.LittleEndian.Uint32(record[utmpxTimeSecs:]))
 		sessions = append(sessions, unixSession(user, line, host, seconds))
 	}
 	return sessions, nil

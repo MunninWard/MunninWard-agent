@@ -241,3 +241,26 @@ func TestProtectedFileNeverHoldsThePlainSeed(t *testing.T) {
 		t.Fatal("the seed is in the file")
 	}
 }
+
+func TestPurgeRemovesTheStateDirectoryButOnlyTheAgentsOwn(t *testing.T) {
+	base := t.TempDir()
+	for _, c := range []struct {
+		dir  string
+		gone bool
+	}{{"muninnward-agent", true}, {filepath.Join("MuninnWard", "agent"), true}, {"shared", false}} {
+		dir := filepath.Join(base, c.dir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "actions.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := (Store{Dir: dir}).Purge(); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(filepath.Join(dir, "actions.json"))
+		if os.IsNotExist(err) != c.gone {
+			t.Errorf("%s: removed = %v, want %v", c.dir, os.IsNotExist(err), c.gone)
+		}
+	}
+}

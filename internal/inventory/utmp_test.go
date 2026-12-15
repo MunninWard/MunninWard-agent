@@ -24,7 +24,7 @@ func utmpxRecord(kind int16, line, user, host string, seconds int64) []byte {
 	copy(record[utmpxUser:utmpxUser+utmpxUserLen], user)
 	copy(record[utmpxLine:utmpxLine+utmpxLineLen], line)
 	binary.LittleEndian.PutUint16(record[utmpxType:], uint16(kind))
-	binary.LittleEndian.PutUint64(record[utmpxTimeSecs:], uint64(seconds))
+	binary.LittleEndian.PutUint32(record[utmpxTimeSecs:], uint32(seconds))
 	copy(record[utmpxHost:utmpxHost+utmpxHostLen], host)
 	return record
 }
@@ -92,7 +92,7 @@ func TestUtmpxSessions(t *testing.T) {
 	if !slices.Equal(sessions, want) {
 		t.Fatalf("sessions\n got %+v\nwant %+v", sessions, want)
 	}
-	if _, err := ParseUtmpx(make([]byte, 628)); err == nil {
+	if _, err := ParseUtmpx(make([]byte, 640)); err == nil {
 		t.Fatal("a file of another record size was read")
 	}
 }
