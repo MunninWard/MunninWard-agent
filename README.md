@@ -95,6 +95,16 @@ local Administrators group. Full names, comments, password hashes and keys are n
 Snapshots are signed with the agent key, and changed ones wait on disk (at most 50) while the
 platform cannot be reached.
 
+From 0.5.4 the agent also watches itself. At start and every hour it checks its program file, its service
+definition (systemd unit and drop-ins, launchd plist, the Windows service) and the permissions of its key and
+state directory. A change is reported once as an `error` event (`agent.integrity.binary_changed`,
+`service_changed`, `permissions_changed`), and `agent.integrity.restored` when it is back. It does not repair
+permissions by itself, so nothing is hidden. The platform compares the SHA-256 of the program file with the
+signed release of the version and shows the result on the agent's page. When the agent stops it says why
+(`agent.stopping`: service stop, system shutdown or update). On Windows the key is encrypted with DPAPI; after
+that, going back to an older version by hand needs a reinstall. Someone who is root or SYSTEM on the machine
+can still use the key and change the agent: these checks find careless changes, not a skilled attacker.
+
 Updates are manual: **Update to X** on the agent's page. The agent verifies the signed release
 with the key built into it, and rolls back by itself if the new version does not come up.
 
