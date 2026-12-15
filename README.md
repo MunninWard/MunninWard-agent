@@ -84,6 +84,12 @@ A sudo rule that lets an account run every command as root makes it an administr
 only the type and SHA-256 fingerprint are sent, never the key or its comment. What cannot be read is
 sent as unknown, so the platform does not take it for removed.
 
+From 0.5.3 the snapshot also says who is logged in now: the account, the terminal or session number,
+whether it is SSH, the console, a remote desktop or local, where it came from, since when, and
+whether a Windows session is disconnected. Linux reads `/var/run/utmp`, macOS `/var/run/utmpx` and
+Windows the terminal services. Never commands, processes or window titles. A machine that does not
+allow it is reported as unknown, not as nobody.
+
 On a domain member only local accounts are listed, plus domain accounts that are members of the
 local Administrators group. Full names, comments, password hashes and keys are not collected.
 Snapshots are signed with the agent key, and changed ones wait on disk (at most 50) while the
