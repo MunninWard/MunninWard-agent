@@ -19,4 +19,7 @@ func (Unsupported) BlockIP(context.Context, netip.Prefix, time.Time) error {
 	return ErrUnsupported
 }
 func (Unsupported) UnblockIP(context.Context, netip.Prefix) error { return ErrUnsupported }
-func (Unsupported) ProtectedAddrs(context.Context) []netip.Addr   { return nil }
+
+// Supported: nothing.
+func (Unsupported) Supported() []string                         { return nil }
+func (Unsupported) ProtectedAddrs(context.Context) []netip.Addr { return nil }

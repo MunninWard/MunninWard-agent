@@ -32,6 +32,11 @@ func (r *recordingResponder) BlockIP(_ context.Context, target netip.Prefix, _ t
 	return nil
 }
 
+// Supported: this machine can do all three.
+func (r *recordingResponder) Supported() []string {
+	return []string{response.PermLockAccount, response.PermKillSession, response.PermBlockIP}
+}
+
 func (r *recordingResponder) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -124,6 +129,7 @@ func TestHeartbeatSaysWhichActionsTheMachineAllows(t *testing.T) {
 	} {
 		gateway := &fakeGateway{features: c.features}
 		a, store := setup(t, gateway)
+		a.Platform = responsePlatform{fakePlatform: fakePlatform{dir: store.Dir}, responder: &recordingResponder{}}
 		a.modeForActions = func() string { return identity.ModeProd }
 		if c.allow != nil {
 			if err := response.SavePolicy(store.Dir, response.Policy{Allowed: c.allow}); err != nil {
@@ -142,6 +148,24 @@ func TestHeartbeatSaysWhichActionsTheMachineAllows(t *testing.T) {
 		case c.want != nil && (beat.Actions == nil || !equalLists(*beat.Actions, *c.want)):
 			t.Errorf("%s: actions = %v, want %v", name, beat.Actions, *c.want)
 		}
+	}
+}
+
+func TestAMachineOnlyReportsWhatItCanDo(t *testing.T) {
+	gateway := &fakeGateway{features: []string{protocol.FeatureResponse}}
+	a, store := setup(t, gateway)
+	// A platform that cannot do anything (an operating system without support yet).
+	a.modeForActions = func() string { return identity.ModeProd }
+	if err := response.SavePolicy(store.Dir, response.Policy{Allowed: response.Permissions}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = a.Run(ctx) }()
+	var beat protocol.Heartbeat
+	_ = json.Unmarshal(waitFor(t, gateway.received, "heartbeat").Payload, &beat)
+	if beat.Actions == nil || len(*beat.Actions) != 0 {
+		t.Fatalf("a machine that cannot do an action must not report it as allowed: %v", beat.Actions)
 	}
 }
 

@@ -346,6 +346,11 @@ func (r *responder) iptablesFor(target netip.Prefix) (string, bool) {
 	return r.find("ip6tables")
 }
 
+// Supported: everything a Linux machine can do.
+func (r *responder) Supported() []string {
+	return []string{response.PermLockAccount, response.PermKillSession, response.PermBlockIP}
+}
+
 // ProtectedAddrs are the machine's default gateways and resolvers: blocking them cuts it off.
 func (r *responder) ProtectedAddrs(context.Context) []netip.Addr {
 	var addrs []netip.Addr

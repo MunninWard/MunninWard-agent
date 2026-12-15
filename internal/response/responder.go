@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+// Capable is implemented by a Responder that cannot do everything: it names the permissions it
+// can carry out. A machine only reports (and accepts orders for) what it can actually do.
+type Capable interface {
+	Supported() []string
+}
+
 // Isolation cuts the machine off from the network and brings it back (see package isolation).
 type Isolation interface {
 	// Begin locks the firewall to the platform's gateway and takes the network down a moment

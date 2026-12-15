@@ -73,7 +73,23 @@ func (e *Executor) Allowed() []string {
 		e.Logger.Warn("the actions file cannot be used; no action is allowed", "err", err)
 		return allowed
 	}
-	return append(allowed, policy.Allowed...)
+	for _, permission := range policy.Allowed {
+		if e.canDo(permission) {
+			allowed = append(allowed, permission)
+		}
+	}
+	return allowed
+}
+
+// canDo reports whether this machine can carry out what a permission covers.
+func (e *Executor) canDo(permission string) bool {
+	if permission == PermIsolate {
+		return e.Isolation != nil
+	}
+	if capable, ok := e.Responder.(Capable); ok {
+		return slices.Contains(capable.Supported(), permission)
+	}
+	return e.Responder != nil
 }
 
 // Handle checks an order and carries it out. It always returns a result; a panic becomes a failed
