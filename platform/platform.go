@@ -16,6 +16,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/isolation"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/posture"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/internal/watch"
 )
@@ -108,6 +109,12 @@ type PersistenceLister interface {
 // packages (agent 0.5.7).
 type ExposureLister interface {
 	Exposure(ctx context.Context) (exposure.Snapshot, error)
+}
+
+// PostureChecker is implemented where the agent can check how well the machine is hardened (agent
+// 0.5.8). It only reads: it never changes a setting.
+type PostureChecker interface {
+	Posture(ctx context.Context) (posture.Snapshot, error)
 }
 
 // AccountLister is implemented where the agent can list the machine's user accounts.

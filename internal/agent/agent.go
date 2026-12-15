@@ -80,6 +80,9 @@ type Agent struct {
 	// exposure holds the lists of listening ports and installed packages until the platform has them.
 	exposure           *inventory.Queue
 	pauseExposureUntil time.Time
+	// posture holds the results of the security checks until the platform has them.
+	posture           *inventory.Queue
+	pausePostureUntil time.Time
 	// binarySHA256 is the hash of the program file this process started from; empty for a
 	// development build or when it could not be read (nothing is then reported to the platform).
 	binarySHA256 string
@@ -168,6 +171,7 @@ func (a *Agent) Run(parent context.Context) error {
 	}
 	a.openPersistenceQueue()
 	a.openExposureQueue()
+	a.openPostureQueue()
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
 	a.warnAboutMode()
 	a.hashBinary()
@@ -191,6 +195,7 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "inventory loop", panicRestartDelay, a.inventoryLoop)
 	go logging.Supervise(ctx, "persistence loop", panicRestartDelay, a.persistenceLoop)
 	go logging.Supervise(ctx, "exposure loop", panicRestartDelay, a.exposureLoop)
+	go logging.Supervise(ctx, "posture loop", panicRestartDelay, a.postureLoop)
 	go logging.Supervise(ctx, "integrity loop", panicRestartDelay, a.integrityLoop)
 	go logging.Supervise(ctx, "response loop", panicRestartDelay, a.responseLoop)
 	go logging.Supervise(ctx, "isolation loop", panicRestartDelay, a.isolationLoop)

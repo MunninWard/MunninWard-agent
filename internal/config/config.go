@@ -65,6 +65,12 @@ type Exposure struct {
 	IntervalSec int  `json:"intervalSec"`
 }
 
+// Posture is the security checks: firewall, disk encryption, SSH settings and so on (agent 0.5.8).
+type Posture struct {
+	Enabled     bool `json:"enabled"`
+	IntervalSec int  `json:"intervalSec"`
+}
+
 type LogSource struct {
 	Type    string `json:"type"`
 	Enabled bool   `json:"enabled"`
@@ -100,6 +106,7 @@ type Config struct {
 	Inventory   *Inventory   `json:"inventory,omitempty"`
 	Persistence *Persistence `json:"persistence,omitempty"`
 	Exposure    *Exposure    `json:"exposure,omitempty"`
+	Posture     *Posture     `json:"posture,omitempty"`
 }
 
 // InventorySettings says whether the accounts are collected and how often (10 s to 1 h). Without
@@ -140,6 +147,19 @@ func (c Config) ExposureSettings() (enabled bool, interval time.Duration) {
 		seconds = 300
 	}
 	return c.Exposure.Enabled, time.Duration(min(max(seconds, 60), 3600)) * time.Second
+}
+
+// PostureSettings says whether the security checks run and how often (5 min to 24 h). Without a
+// setting they do, every hour.
+func (c Config) PostureSettings() (enabled bool, interval time.Duration) {
+	if c.Posture == nil {
+		return true, time.Hour
+	}
+	seconds := c.Posture.IntervalSec
+	if seconds <= 0 {
+		seconds = 3600
+	}
+	return c.Posture.Enabled, time.Duration(min(max(seconds, 300), 86400)) * time.Second
 }
 
 // MetricsInterval is how often performance values are collected (at least 10 s).

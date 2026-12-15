@@ -77,6 +77,8 @@ const (
 	FeaturePersistence = "persistence"
 	// FeatureExposure: the platform takes exposure.snapshot (listening ports and installed packages).
 	FeatureExposure = "exposure"
+	// FeaturePosture: the platform takes posture.snapshot (the results of the security checks).
+	FeaturePosture = "posture"
 	// FeatureIntegrity: the platform checks the hash of the agent's program file against the
 	// signed release (heartbeat.binarySha256 and heartbeat.platform).
 	FeatureIntegrity = "integrity"
@@ -254,6 +256,18 @@ const ErrorInvalidExposure = "invalid_exposure"
 // ExposureSignaturePayload is what the agent signs for an exposure snapshot.
 func ExposureSignaturePayload(agentID string, s ExposureSnapshot) string {
 	return fmt.Sprintf("muninnward-agent-exposure:v%d:%s:%d:%d:%s:%s", Version, agentID, s.Seq, s.TakenAt, s.PreviousHash, s.Hash)
+}
+
+// PostureSnapshot is the results of the security checks at one moment (gateway feature "posture"):
+// the same form as the account snapshot.
+type PostureSnapshot = InventorySnapshot
+
+// ErrorInvalidPosture is the error code for a posture snapshot that will never be accepted.
+const ErrorInvalidPosture = "invalid_posture"
+
+// PostureSignaturePayload is what the agent signs for a posture snapshot.
+func PostureSignaturePayload(agentID string, s PostureSnapshot) string {
+	return fmt.Sprintf("muninnward-agent-posture:v%d:%s:%d:%d:%s:%s", Version, agentID, s.Seq, s.TakenAt, s.PreviousHash, s.Hash)
 }
 
 // ErrorInvalidPersistence is the error code for a persistence snapshot that will never be accepted.

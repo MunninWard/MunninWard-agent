@@ -138,3 +138,22 @@ func TestPersistenceSettingsDefaultToOnEveryFiveMinutes(t *testing.T) {
 		t.Fatal("a disabled watch is enabled")
 	}
 }
+
+func TestPostureSettingsDefaultToOnEveryHour(t *testing.T) {
+	enabled, interval := Config{}.PostureSettings()
+	if !enabled || interval != time.Hour {
+		t.Fatalf("default = %v, %v", enabled, interval)
+	}
+	c := Config{Posture: &Posture{Enabled: true, IntervalSec: 10}}
+	if _, interval := c.PostureSettings(); interval != 5*time.Minute {
+		t.Fatalf("interval must not go below five minutes, got %v", interval)
+	}
+	c.Posture.IntervalSec = 10 * 86400
+	if _, interval := c.PostureSettings(); interval != 24*time.Hour {
+		t.Fatalf("interval must not go above a day, got %v", interval)
+	}
+	c.Posture = &Posture{Enabled: false}
+	if enabled, _ := c.PostureSettings(); enabled {
+		t.Fatal("a disabled setting must stay disabled")
+	}
+}
