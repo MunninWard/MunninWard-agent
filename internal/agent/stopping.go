@@ -1,0 +1,92 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/update"
+	"github.com/MunninWard/MunninWard-agent/platform"
+)
+
+// stopFlushTimeout is how long a stopping agent tries to deliver what is buffered. What does not
+// get through stays buffered and goes out at the next start.
+var stopFlushTimeout = 3 * time.Second
+
+// Why the agent stopped (the "reason" field of agent.stopping).
+const (
+	StopService  = "service_stop"
+	StopShutdown = "system_shutdown"
+	StopUpdate   = "update"
+)
+
+// stopReason says why ctx ended: an update or rollback restart, the machine going down, or
+// somebody stopping the service.
+func (a *Agent) stopReason(ctx context.Context) string {
+	cause := context.Cause(ctx)
+	switch {
+	case errors.Is(cause, update.ErrRestart):
+		return StopUpdate
+	case errors.Is(cause, platform.ErrSystemShutdown):
+		return StopShutdown
+	}
+	if reporter, ok := a.Platform.(platform.ShutdownReporter); ok && reporter.ShuttingDown() {
+		return StopShutdown
+	}
+	return StopService
+}
+
+// recordStop buffers the event that says why the agent stops, once. A stop of the service by
+// somebody is a warning: it is how monitoring is switched off.
+func (a *Agent) recordStop(ctx context.Context) {
+	if !a.stopRecorded.CompareAndSwap(false, true) {
+		return
+	}
+	reason := a.stopReason(ctx)
+	severity, message := "info", "The monitoring agent stops for an update"
+	switch reason {
+	case StopService:
+		severity, message = "warning", "The monitoring agent was stopped"
+	case StopShutdown:
+		message = "The monitoring agent stops because the machine is shutting down"
+	}
+	a.agentEvent("agent.stopping", severity, message, map[string]any{"reason": reason})
+}
+
+// announceStop records why the agent stops and tries to deliver what is buffered, for at most
+// stopFlushTimeout. The connection is still open: the reader does not end with ctx.
+func (a *Agent) announceStop(ctx context.Context, conn *websocket.Conn, frames <-chan protocol.Envelope,
+	readErr <-chan error, inflight *bool, flushWith func(context.Context) error) {
+	defer logging.Recover("announce stop")
+	a.recordStop(ctx)
+	stopCtx, cancel := context.WithTimeout(context.Background(), stopFlushTimeout)
+	defer cancel()
+	// A batch may be on its way already: wait for its answer, then send what came after.
+	for round := 0; round < 3 && a.buffer.Pending() > 0; round++ {
+		if !*inflight {
+			if err := flushWith(stopCtx); err != nil || !*inflight {
+				return
+			}
+		}
+		for *inflight {
+			select {
+			case frame := <-frames:
+				// Only the answers to event batches matter now: nothing new is started while stopping.
+				if frame.Type != "ack" && frame.Type != "error" {
+					continue
+				}
+				if err := a.handle(stopCtx, conn, frame, inflight); err != nil {
+					return
+				}
+			case <-readErr:
+				return
+			case <-stopCtx.Done():
+				return
+			}
+		}
+	}
+}

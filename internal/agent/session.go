@@ -151,7 +151,9 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 
 	// Reader: frames go to a channel so the main loop can also run timers. It stops with the
 	// session (the deferred cancel and CloseNow end the blocked read).
-	sessionCtx, stop := context.WithCancel(ctx)
+	// The reader outlives a cancelled ctx: a stopping agent still delivers its last events and
+	// reads the answer. The deferred stop ends it with the session.
+	sessionCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stop()
 	frames := make(chan protocol.Envelope, 16)
 	readErr := make(chan error, 1)
@@ -201,7 +203,8 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			UptimeSec:            int64(time.Since(a.started).Seconds()),
 		})
 	}
-	flushBuffer := func() error {
+	// flushWith sends the oldest buffered events; sendCtx is ctx, or a fresh one while stopping.
+	flushWith := func(sendCtx context.Context) error {
 		a.reportDrops()
 		if inflight || time.Now().Before(a.flushPausedUntil()) {
 			return nil
@@ -226,8 +229,9 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			last = record.Seq
 		}
 		inflight = true
-		return a.send(ctx, conn, "logs.batch", logsIDPrefix+strconv.FormatUint(last, 10), protocol.LogsBatch{Seq: last, Events: events})
+		return a.send(sendCtx, conn, "logs.batch", logsIDPrefix+strconv.FormatUint(last, 10), protocol.LogsBatch{Seq: last, Events: events})
 	}
+	flushBuffer := func() error { return flushWith(ctx) }
 
 	// The outcome of an update goes before the first heartbeat: the gateway offers pending
 	// updates only after that heartbeat, so a rolled-back version is not offered the same
@@ -250,6 +254,7 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	for {
 		select {
 		case <-ctx.Done():
+			a.announceStop(ctx, conn, frames, readErr, &inflight, flushWith)
 			_ = conn.Close(websocket.StatusNormalClosure, "agent stopping")
 			return true, ctx.Err()
 		case err := <-readErr:

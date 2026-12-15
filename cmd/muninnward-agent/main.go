@@ -26,6 +26,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/agent"
 	"github.com/MunninWard/MunninWard-agent/internal/enroll"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
+	"github.com/MunninWard/MunninWard-agent/internal/integrity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
@@ -222,6 +223,8 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC(), Mode: mode}); err != nil {
 		return fmt.Errorf("save identity: %w", err)
 	}
+	// A new installation starts from what is on the machine now.
+	integrity.Forget(store.Dir)
 	fmt.Printf("Enrolled agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
 	return startService(plat, withService && !*noService)
 }
@@ -275,6 +278,8 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 	if err := store.Save(key, identity.State{Identity: assigned, EnrolledAt: time.Now().UTC(), Mode: mode}); err != nil {
 		return fmt.Errorf("save identity: %w", err)
 	}
+	// A new installation starts from what is on the machine now.
+	integrity.Forget(store.Dir)
 	fmt.Printf("Paired: agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
 	return startService(plat, !*noService)
 }

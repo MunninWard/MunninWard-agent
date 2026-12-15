@@ -72,6 +72,11 @@ type Agent struct {
 	// inventory holds account snapshots until the platform has them.
 	inventory           *inventory.Queue
 	pauseInventoryUntil time.Time
+	// stopRecorded: the event that says why the agent stops was written (once).
+	stopRecorded atomic.Bool
+	// running counts the Run calls under way: a stopping agent still writes its last events, so
+	// tests wait for it before they remove the state directory.
+	running sync.WaitGroup
 
 	mu         sync.Mutex
 	cfg        config.Config
@@ -94,6 +99,8 @@ type Agent struct {
 // Run waits for an identity if the agent is not enrolled yet (so `pair` or `install` can run
 // while the service is already up), then connects and keeps working.
 func (a *Agent) Run(parent context.Context) error {
+	a.running.Add(1)
+	defer a.running.Done()
 	ctx, restart := context.WithCancelCause(parent)
 	defer restart(nil)
 	a.restart = restart
@@ -152,7 +159,12 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "sample loop", panicRestartDelay, a.sampleLoop)
 	go logging.Supervise(ctx, "collect loop", panicRestartDelay, a.collectLoop)
 	go logging.Supervise(ctx, "inventory loop", panicRestartDelay, a.inventoryLoop)
+	go logging.Supervise(ctx, "integrity loop", panicRestartDelay, a.integrityLoop)
 	err = a.connectLoop(ctx)
+	if ctx.Err() != nil {
+		// Also when no connection was open to say it (the event is delivered at the next start).
+		a.recordStop(ctx)
+	}
 	if cause := context.Cause(ctx); errors.Is(cause, update.ErrRestart) && parent.Err() == nil {
 		return cause
 	}

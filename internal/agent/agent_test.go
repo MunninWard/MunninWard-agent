@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,10 @@ func setup(t *testing.T, gateway *fakeGateway) (*Agent, identity.Store) {
 	t.Cleanup(server.Close)
 
 	store := identity.Store{Dir: t.TempDir()}
+	// An installation restricts the state directory; the integrity check would report it otherwise.
+	if err := os.Chmod(store.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	err := store.Save(agentPrivate, identity.State{Identity: protocol.Identity{
 		AgentID:          "agent-1",
 		OrganizationID:   "org-1",
@@ -130,7 +135,11 @@ func setup(t *testing.T, gateway *fakeGateway) (*Agent, identity.Store) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return &Agent{Store: store, Platform: fakePlatform{dir: store.Dir}, Logger: logger, Version: "test"}, store
+	a := &Agent{Store: store, Platform: fakePlatform{dir: store.Dir}, Logger: logger, Version: "test"}
+	// Runs after the test's own deferred cancel and before the state directory is removed: the
+	// stopping agent writes its last events first.
+	t.Cleanup(func() { a.running.Wait() })
+	return a, store
 }
 
 func waitFor(t *testing.T, frames chan protocol.Envelope, kind string) protocol.Envelope {

@@ -185,8 +185,9 @@ type handler struct {
 // recovery actions restart it.
 func (h *handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	status <- svc.Status{State: svc.StartPending}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	// The cause tells the agent whether the machine is shutting down or only the service stops.
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
 	done := make(chan error, 1)
 	go func() {
 		defer logging.Recover("service")
@@ -202,7 +203,11 @@ func (h *handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status 
 				status <- request.CurrentStatus
 			case svc.Stop, svc.Shutdown:
 				status <- svc.Status{State: svc.StopPending}
-				cancel()
+				if request.Cmd == svc.Shutdown {
+					cancel(platform.ErrSystemShutdown)
+				} else {
+					cancel(nil)
+				}
 				select {
 				case <-done:
 				case <-time.After(20 * time.Second):

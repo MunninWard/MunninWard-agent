@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/integrity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
@@ -51,6 +52,21 @@ type ServiceRunner interface {
 type StateSecurer interface {
 	SecureStateDir() error
 }
+
+// IntegrityProber is implemented where the agent can follow its service definition (the systemd
+// unit, the launchd job, the Windows service) and the permissions around its key.
+type IntegrityProber interface {
+	IntegrityProbe() integrity.Probe
+}
+
+// ShutdownReporter is implemented where the agent can tell that the machine is going down.
+type ShutdownReporter interface {
+	ShuttingDown() bool
+}
+
+// ErrSystemShutdown is the cause of the context the service runner cancels when the machine is
+// shutting down (Windows tells a shutdown from a stop of the service).
+var ErrSystemShutdown = errors.New("the system is shutting down")
 
 // AccountLister is implemented where the agent can list the machine's user accounts.
 type AccountLister interface {
