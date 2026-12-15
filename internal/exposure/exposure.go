@@ -47,6 +47,9 @@ type Entry struct {
 	Key string `json:"key"`
 	// Version is the installed version of a package.
 	Version string `json:"version,omitempty"`
+	// Source is the package this one was built from ("openssl", or "openssl (3.0.11-1)" when its version
+	// differs). Vulnerability data is kept per source package, so the platform needs it to match.
+	Source string `json:"source,omitempty"`
 	// Detail is the name of the program that owns a port.
 	Detail string `json:"detail,omitempty"`
 	// Path is the executable of the program that owns a port.
@@ -124,6 +127,7 @@ func normalize(snapshot Snapshot) Snapshot {
 		entry.Kind = clipTo(entry.Kind, 20)
 		entry.Key = clipTo(entry.Key, maxText)
 		entry.Version = clipTo(entry.Version, 80)
+		entry.Source = clipTo(entry.Source, 120)
 		entry.Detail = clipTo(entry.Detail, 80)
 		entry.Path = clipTo(entry.Path, maxText)
 		entry.Note = clipTo(entry.Note, 40)

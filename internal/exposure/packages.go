@@ -111,16 +111,16 @@ func parseOSRelease(text string) *System {
 // are installed count (not removed ones whose configuration files are left).
 func parseDpkgStatus(r io.Reader) []Entry {
 	var entries []Entry
-	var name, version, arch, status string
+	var name, version, arch, status, source string
 	flush := func() {
 		if name != "" && version != "" && strings.HasSuffix(status, " installed") {
 			key := "dpkg:" + name
 			if arch != "" {
 				key += ":" + arch
 			}
-			entries = append(entries, Entry{Kind: KindPackage, Key: key, Version: version})
+			entries = append(entries, Entry{Kind: KindPackage, Key: key, Version: version, Source: source})
 		}
-		name, version, arch, status = "", "", "", ""
+		name, version, arch, status, source = "", "", "", "", ""
 	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
@@ -147,6 +147,8 @@ func parseDpkgStatus(r io.Reader) []Entry {
 			arch = value
 		case "Status":
 			status = value
+		case "Source":
+			source = value
 		}
 	}
 	flush()
@@ -157,12 +159,12 @@ func parseDpkgStatus(r io.Reader) []Entry {
 // "V:version" and "A:architecture".
 func parseApkInstalled(r io.Reader) []Entry {
 	var entries []Entry
-	var name, version string
+	var name, version, origin string
 	flush := func() {
 		if name != "" && version != "" {
-			entries = append(entries, Entry{Kind: KindPackage, Key: "apk:" + name, Version: version})
+			entries = append(entries, Entry{Kind: KindPackage, Key: "apk:" + name, Version: version, Source: origin})
 		}
-		name, version = "", ""
+		name, version, origin = "", "", ""
 	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
@@ -180,6 +182,10 @@ func parseApkInstalled(r io.Reader) []Entry {
 			name = line[2:]
 		case 'V':
 			version = line[2:]
+		case 'o':
+			if line[2:] != name {
+				origin = line[2:]
+			}
 		}
 	}
 	flush()

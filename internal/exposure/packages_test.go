@@ -19,6 +19,12 @@ Status: deinstall ok config-files
 Architecture: amd64
 Version: 1.0
 
+Package: libssl3
+Status: install ok installed
+Architecture: amd64
+Source: openssl (3.0.11-1~deb12u2)
+Version: 3.0.11-1~deb12u2+b1
+
 Package: libc6
 Status: install ok installed
 Architecture: amd64
@@ -37,7 +43,7 @@ func TestParseDpkgStatusKeepsOnlyInstalledPackages(t *testing.T) {
 	for _, e := range entries {
 		got[e.Key] = e.Version
 	}
-	if len(got) != 3 || got["dpkg:openssl:amd64"] != "3.0.11-1~deb12u2" || got["dpkg:libc6:i386"] == "" {
+	if len(got) != 4 || got["dpkg:openssl:amd64"] != "3.0.11-1~deb12u2" || got["dpkg:libc6:i386"] == "" {
 		t.Fatalf("got %v", got)
 	}
 	if _, removed := got["dpkg:oldthing:amd64"]; removed {
@@ -46,8 +52,8 @@ func TestParseDpkgStatusKeepsOnlyInstalledPackages(t *testing.T) {
 }
 
 func TestParseApkAndRpm(t *testing.T) {
-	apk := parseApkInstalled(strings.NewReader("C:Q1abc\nP:musl\nV:1.2.4-r2\nA:x86_64\n\nP:busybox\nV:1.36.1-r5\n\n"))
-	if len(apk) != 2 || apk[0].Key != "apk:musl" || apk[1].Version != "1.36.1-r5" {
+	apk := parseApkInstalled(strings.NewReader("C:Q1abc\nP:musl\nV:1.2.4-r2\nA:x86_64\no:musl\n\nP:libssl3\nV:3.1.4-r5\no:openssl\n\n"))
+	if len(apk) != 2 || apk[0].Key != "apk:musl" || apk[0].Source != "" || apk[1].Source != "openssl" {
 		t.Fatalf("apk: %+v", apk)
 	}
 	rpm := parseRpm("bash\t(none):5.1.8-6.el9\tx86_64\nopenssl\t1:3.0.7-24.el9\tx86_64\ngpg-pubkey\t(none):abc-def\t(none)\n\n")
@@ -83,7 +89,7 @@ func TestCollectLinuxListsPackagesAndSystem(t *testing.T) {
 			packages++
 		}
 	}
-	if packages != 3 {
+	if packages != 4 {
 		t.Fatalf("packages: %d", packages)
 	}
 }
@@ -111,5 +117,17 @@ func TestPackageSecretsAreNotInTheSnapshot(t *testing.T) {
 	data, _, err := Encode(Snapshot{Complete: true, Entries: []Entry{{Kind: KindPackage, Key: "dpkg:a:amd64", Version: "1\x00\n2"}}})
 	if err != nil || strings.ContainsAny(string(data), "\x00") {
 		t.Fatalf("control characters must be dropped: %q %v", data, err)
+	}
+}
+
+func TestSourcePackageIsKept(t *testing.T) {
+	entries := parseDpkgStatus(strings.NewReader(dpkgSample))
+	for _, e := range entries {
+		if e.Key == "dpkg:libssl3:amd64" && e.Source != "openssl (3.0.11-1~deb12u2)" {
+			t.Fatalf("source of libssl3: %q", e.Source)
+		}
+		if e.Key == "dpkg:openssl:amd64" && e.Source != "" {
+			t.Fatalf("a package built from itself has no source: %q", e.Source)
+		}
 	}
 }
