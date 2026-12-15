@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,4 +203,60 @@ func TestStoppingAgentDeliversItsLastEvents(t *testing.T) {
 func init() {
 	// Tests whose gateway never answers must not wait the full time for the last events.
 	stopFlushTimeout = 400 * time.Millisecond
+}
+
+// reverser stands in for the operating system's key protection.
+type reverser struct{}
+
+func (reverser) Protect(plain []byte) ([]byte, error) { return reverse(plain), nil }
+func (reverser) Unprotect(s []byte) ([]byte, error)   { return reverse(s), nil }
+
+func reverse(in []byte) []byte {
+	out := make([]byte, len(in))
+	for i, b := range in {
+		out[len(in)-1-i] = b
+	}
+	return out
+}
+
+func keyFileText(t *testing.T, store identity.Store) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(store.Dir, "agent.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The key of an older version is encrypted only when that older version cannot come back.
+func TestKeyIsProtectedOnlyOnceNoOlderVersionCanReturn(t *testing.T) {
+	// A new version that is not confirmed yet may still be rolled back to one that cannot read it.
+	pending := &fakeGateway{}
+	a, store := setup(t, pending)
+	a.Store.Protector = reverser{}
+	a.Update = update.State{Pending: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { _ = a.Run(ctx) }()
+	waitFor(t, pending.received, "heartbeat")
+	cancel()
+	a.running.Wait()
+	if strings.HasPrefix(keyFileText(t, store), "dpapi1:") {
+		t.Fatal("the key was encrypted before the update was confirmed")
+	}
+
+	// A normal start (no update waiting) encrypts it.
+	steady := &fakeGateway{}
+	b, store2 := setup(t, steady)
+	b.Store.Protector = reverser{}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	go func() { _ = b.Run(ctx2) }()
+	waitFor(t, steady.received, "heartbeat")
+	cancel2()
+	b.running.Wait()
+	if !strings.HasPrefix(keyFileText(t, store2), "dpapi1:") {
+		t.Fatal("the key was not encrypted at a normal start")
+	}
+	if loaded, _, err := (identity.Store{Dir: store2.Dir, Protector: reverser{}}).Load(); err != nil || loaded == nil {
+		t.Fatalf("the encrypted key must load: %v", err)
+	}
 }

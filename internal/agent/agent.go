@@ -148,6 +148,11 @@ func (a *Agent) Run(parent context.Context) error {
 	}
 	a.agentEvent("agent.started", "info", fmt.Sprintf("Monitoring agent %s started", a.Version), nil)
 	a.warnAboutMode()
+	// A key from an older version is encrypted once no older version can come back (see
+	// protectKey); while a new version waits for its confirmation that is not yet so.
+	if !a.Update.Pending {
+		a.protectKey()
+	}
 
 	if a.Update.Pending {
 		go func() {

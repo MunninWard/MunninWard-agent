@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/integrity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
@@ -51,6 +52,11 @@ type ServiceRunner interface {
 // Unix uses file modes).
 type StateSecurer interface {
 	SecureStateDir() error
+}
+
+// KeyProtecting is implemented where the operating system can encrypt the agent's key (Windows).
+type KeyProtecting interface {
+	KeyProtector() identity.Protector
 }
 
 // IntegrityProber is implemented where the agent can follow its service definition (the systemd

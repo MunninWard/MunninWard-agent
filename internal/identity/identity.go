@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
@@ -38,7 +39,27 @@ type State struct {
 // Store reads and writes the agent's state directory.
 type Store struct {
 	Dir string
+	// Protector, when set, keeps the private key encrypted by the operating system (Windows DPAPI).
+	// Where the operating system offers nothing it stays nil and the key is a file only the service
+	// account can read.
+	Protector Protector
 }
+
+// Protector encrypts the key with something the operating system keeps: what it protects is the
+// file, once it is copied away (a backup, a disk in another computer, a virtual machine image).
+// It does not stop someone who is administrator on the machine itself.
+type Protector interface {
+	Protect(plain []byte) ([]byte, error)
+	Unprotect(sealed []byte) ([]byte, error)
+}
+
+// protectedPrefix marks a key file the operating system encrypted. A file without it holds the
+// key as base64 (every version before 0.5.4 and machines without a Protector).
+const protectedPrefix = "dpapi1:"
+
+// ErrKeyProtected is returned when the key was encrypted by an operating system service that this
+// process cannot use (for example after the disk was moved to another computer).
+var ErrKeyProtected = errors.New("the key is protected by the operating system and cannot be read here: re-install the agent")
 
 // PublicKey returns the raw Ed25519 public key, base64url without padding (the wire format).
 func PublicKey(key ed25519.PrivateKey) string {
@@ -101,7 +122,11 @@ func (s Store) Save(key ed25519.PrivateKey, state State) error {
 	if err != nil {
 		return fmt.Errorf("encode identity: %w", err)
 	}
-	if err := writeFileAtomic(filepath.Join(s.Dir, keyFile), []byte(base64.StdEncoding.EncodeToString(key.Seed()))); err != nil {
+	sealed, err := s.encodeKey(key)
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(s.Dir, keyFile), sealed); err != nil {
 		return fmt.Errorf("write key: %w", err)
 	}
 	if err := writeFileAtomic(filepath.Join(s.Dir, identityFile), encoded); err != nil {
@@ -127,26 +152,102 @@ func (s Store) Load() (ed25519.PrivateKey, State, error) {
 	if err != nil {
 		return nil, state, fmt.Errorf("read key: %w", err)
 	}
-	seed, err := base64.StdEncoding.DecodeString(string(rawKey))
-	if err != nil || len(seed) != ed25519.SeedSize {
+	key, _, err := s.decodeKey(rawKey)
+	if errors.Is(err, ErrKeyProtected) {
+		return nil, state, err
+	}
+	if err != nil {
 		return nil, state, errors.New("key file is damaged: re-install the agent")
 	}
 	if state.AgentID == "" || state.ConnectURL == "" || state.ConfigSigningKey == "" {
 		return nil, state, errors.New("identity file is incomplete: re-install the agent")
 	}
-	return ed25519.NewKeyFromSeed(seed), state, nil
+	return key, state, nil
 }
 
-func encodeKey(key ed25519.PrivateKey) []byte {
-	return []byte(base64.StdEncoding.EncodeToString(key.Seed()))
-}
-
-func decodeKey(raw []byte) (ed25519.PrivateKey, error) {
-	seed, err := base64.StdEncoding.DecodeString(string(raw))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, errors.New("key file is damaged")
+// encodeKey is what is written to a key file: protected when the Store has a Protector.
+func (s Store) encodeKey(key ed25519.PrivateKey) ([]byte, error) {
+	plain := []byte(base64.StdEncoding.EncodeToString(key.Seed()))
+	if s.Protector == nil {
+		return plain, nil
 	}
-	return ed25519.NewKeyFromSeed(seed), nil
+	sealed, err := s.Protector.Protect(key.Seed())
+	if err != nil {
+		return nil, fmt.Errorf("protect the key: %w", err)
+	}
+	return []byte(protectedPrefix + base64.StdEncoding.EncodeToString(sealed)), nil
+}
+
+// decodeKey reads a key file. protected says the file was encrypted by the operating system.
+func (s Store) decodeKey(raw []byte) (key ed25519.PrivateKey, protected bool, err error) {
+	text := strings.TrimSpace(string(raw))
+	var seed []byte
+	if body, ok := strings.CutPrefix(text, protectedPrefix); ok {
+		if s.Protector == nil {
+			return nil, true, ErrKeyProtected
+		}
+		sealed, decodeErr := base64.StdEncoding.DecodeString(body)
+		if decodeErr != nil {
+			return nil, true, errors.New("key file is damaged")
+		}
+		if seed, err = s.Protector.Unprotect(sealed); err != nil {
+			return nil, true, fmt.Errorf("%w: %v", ErrKeyProtected, err)
+		}
+		protected = true
+	} else {
+		var decodeErr error
+		if seed, decodeErr = base64.StdEncoding.DecodeString(text); decodeErr != nil {
+			return nil, false, errors.New("key file is damaged")
+		}
+	}
+	if len(seed) != ed25519.SeedSize {
+		return nil, protected, errors.New("key file is damaged")
+	}
+	return ed25519.NewKeyFromSeed(seed), protected, nil
+}
+
+// ProtectKeys encrypts a key that is still stored as plain base64 (an agent installed before the
+// operating system protected it). The protected file is read back and checked before it replaces
+// the old one, so a failure never costs the agent its key. It returns whether anything changed.
+//
+// Call it only when the previous version can no longer be put back: an older version cannot read
+// the protected format.
+func (s Store) ProtectKeys() (bool, error) {
+	if s.Protector == nil {
+		return false, nil
+	}
+	changed := false
+	for _, name := range []string{keyFile, nextKeyFile} {
+		path := filepath.Join(s.Dir, name)
+		raw, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return changed, fmt.Errorf("read %s: %w", name, err)
+		}
+		key, protected, err := s.decodeKey(raw)
+		if err != nil {
+			return changed, fmt.Errorf("read %s: %w", name, err)
+		}
+		if protected {
+			continue
+		}
+		sealed, err := s.encodeKey(key)
+		if err != nil {
+			return changed, err
+		}
+		// What will be written must read back as the same key before the plain file is replaced.
+		check, _, err := s.decodeKey(sealed)
+		if err != nil || !check.Equal(key) {
+			return changed, fmt.Errorf("the protected %s did not read back correctly; the old file is kept", name)
+		}
+		if err := writeFileAtomic(path, sealed); err != nil {
+			return changed, fmt.Errorf("write %s: %w", name, err)
+		}
+		changed = true
+	}
+	return changed, nil
 }
 
 // SaveState rewrites the identity (e.g. a new pinned configuration signing key).
@@ -164,7 +265,11 @@ func (s Store) SaveState(state State) error {
 // SaveNextKey stores a key that is being rotated in, before the platform is asked to switch:
 // if the agent crashes before the switch is confirmed, it can still try the new key.
 func (s Store) SaveNextKey(key ed25519.PrivateKey) error {
-	if err := writeFileAtomic(filepath.Join(s.Dir, nextKeyFile), encodeKey(key)); err != nil {
+	sealed, err := s.encodeKey(key)
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(s.Dir, nextKeyFile), sealed); err != nil {
 		return fmt.Errorf("write rotated key: %w", err)
 	}
 	return nil
@@ -176,7 +281,7 @@ func (s Store) LoadNextKey() ed25519.PrivateKey {
 	if err != nil {
 		return nil
 	}
-	key, err := decodeKey(raw)
+	key, _, err := s.decodeKey(raw)
 	if err != nil {
 		return nil
 	}

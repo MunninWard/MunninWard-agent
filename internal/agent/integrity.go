@@ -60,6 +60,27 @@ func (a *Agent) checkIntegrity(checker *integrity.Checker, atStart bool) {
 	})
 }
 
+// protectKey has the operating system encrypt a key that is stored as plain base64 (Windows).
+// It runs only when the previous version cannot be put back: an update that is not confirmed yet
+// can still roll back, and the old version cannot read the protected file. A failure is reported
+// and tried again at the next start; the agent keeps working with the file it has.
+func (a *Agent) protectKey() {
+	_ = logging.Catch("protect the key", func() error {
+		changed, err := a.Store.ProtectKeys()
+		if err != nil {
+			a.Logger.Error("could not have the operating system protect the agent key", "err", err)
+			a.agentEvent("agent.key.protect_failed", "warning",
+				"The agent key could not be encrypted by the operating system: "+err.Error(), nil)
+			return nil
+		}
+		if changed {
+			a.Logger.Info("the agent key is now encrypted by the operating system")
+			a.agentEvent("agent.key.protected", "info", "The agent key is now encrypted by the operating system", nil)
+		}
+		return nil
+	})
+}
+
 // updateInProgress reports whether an update marker is waiting to be settled.
 func updateInProgress(stateDir string) bool {
 	_, err := os.Stat(filepath.Join(stateDir, update.MarkerFile))

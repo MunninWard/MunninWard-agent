@@ -74,6 +74,10 @@ func main() {
 		fail(fmt.Errorf("detect platform: %w", err))
 	}
 	store := identity.Store{Dir: plat.StateDir()}
+	// Where the operating system can encrypt the key (Windows), new keys are written that way.
+	if protecting, ok := plat.(platform.KeyProtecting); ok {
+		store.Protector = protecting.KeyProtector()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

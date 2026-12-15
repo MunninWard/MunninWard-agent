@@ -42,6 +42,8 @@ func (a *Agent) reportUpdate(ctx context.Context, conn *websocket.Conn) error {
 			map[string]any{"version": confirmed.Version})
 		a.Logger.Info("update confirmed", "version", confirmed.Version)
 		a.Update.Outcome = confirmed
+		// The old version is gone now, so the key may be stored in a format only this one reads.
+		a.protectKey()
 	}
 	if outcome := a.Update.Outcome; outcome != nil {
 		if err := a.sendUpdateStatus(ctx, conn, outcome.Version, outcome.State, outcome.Detail); err != nil {
