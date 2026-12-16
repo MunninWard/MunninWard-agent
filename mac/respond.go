@@ -28,7 +28,7 @@ type responder struct {
 }
 
 func (r *responder) Supported() []string {
-	return []string{response.PermLockAccount, response.PermKillSession}
+	return []string{response.PermLockAccount, response.PermKillSession, response.PermBlockIP}
 }
 
 func (r *responder) LockAccount(ctx context.Context, name string) (string, error) {
@@ -84,7 +84,37 @@ func (r *responder) EndSession(ctx context.Context, account, session string) err
 	return nil
 }
 
-func (r *responder) BlockIP(context.Context, netip.Prefix, time.Time) error {
-	return response.ErrUnsupported
+// BlockIP drops all traffic to and from the address. pf forgets its rules at a restart and has no
+// timeout for them: the agent puts blocks back when it starts and lifts them when their time is over.
+func (r *responder) BlockIP(ctx context.Context, target netip.Prefix, until time.Time) error {
+	if !until.IsZero() && time.Until(until) < time.Second {
+		return nil // it has ended already
+	}
+	if err := ensurePF(ctx, r.run); err != nil {
+		return err
+	}
+	if _, err := r.run(ctx, blockRules(target), pfctl, "-a", blockAnchor(target), "-f", "-"); err != nil {
+		return errors.New("the firewall rule could not be added")
+	}
+	// Connections that are open already are cut too.
+	address := target.Masked().String()
+	_, _ = r.run(ctx, "", pfctl, "-k", address)
+	_, _ = r.run(ctx, "", pfctl, "-k", "0.0.0.0/0", "-k", address)
+	return nil
 }
-func (r *responder) UnblockIP(context.Context, netip.Prefix) error { return response.ErrUnsupported }
+
+func (r *responder) UnblockIP(ctx context.Context, target netip.Prefix) error {
+	if _, err := r.run(ctx, "", pfctl, "-a", blockAnchor(target), "-F", "rules"); err != nil {
+		return errors.New("the firewall rule could not be removed")
+	}
+	return nil
+}
+
+// ProtectedAddrs is the default gateway.
+func (r *responder) ProtectedAddrs(ctx context.Context) []netip.Addr {
+	output, err := response.ExecOutput(ctx, systemEnv, "/sbin/route", "-n", "get", "default")
+	if err != nil {
+		return nil
+	}
+	return defaultGateway(string(output))
+}
