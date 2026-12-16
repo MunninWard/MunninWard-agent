@@ -27,7 +27,7 @@ func (p *Platform) Responder() response.Responder {
 
 // Network is the machine's network for the isolation: the Windows firewall and the adapters.
 func (p *Platform) Network() isolation.Network {
-	return &network{run: response.ExecRun(systemEnv()), system: systemDirectory()}
+	return &network{run: response.ExecRun(systemEnv()), system: systemDirectory(), dir: p.stateDir}
 }
 
 func systemDirectory() string {
@@ -126,6 +126,31 @@ func (r *responder) ProtectedAddrs(ctx context.Context) []netip.Addr {
 type network struct {
 	run    response.RunFunc
 	system string
+	// dir is the agent's state directory: the firewall as it was before an isolation is kept there.
+	dir string
+}
+
+// firewallBackup is the firewall as it was before the isolation.
+func (n *network) firewallBackup() string {
+	return filepath.Join(n.dir, "firewall-before-isolation.wfw")
+}
+
+// saveFirewall keeps the firewall as it is now, once: a lock that is repeated must not replace
+// it with the locked firewall.
+func (n *network) saveFirewall(ctx context.Context, netsh string) error {
+	backup := n.firewallBackup()
+	if _, err := os.Stat(backup); err == nil {
+		return nil
+	}
+	temporary := backup + ".tmp"
+	_ = os.Remove(temporary) // netsh does not write over a file
+	if _, err := n.run(ctx, "", netsh, "advfirewall", "export", temporary); err != nil {
+		return errors.New("the firewall settings could not be saved, so the firewall was not locked")
+	}
+	if err := os.Rename(temporary, backup); err != nil {
+		return errors.New("the saved firewall settings could not be kept, so the firewall was not locked")
+	}
+	return nil
 }
 
 func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) error {
@@ -133,6 +158,9 @@ func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) erro
 		return errors.New("the platform's address is not known")
 	}
 	netsh := filepath.Join(n.system, "netsh.exe")
+	if err := n.saveFirewall(ctx, netsh); err != nil {
+		return err
+	}
 	// Earlier rules of the agent go first, so that a changed address replaces the old one.
 	for _, command := range isolationRelease()[1:] {
 		_, _ = n.run(ctx, "", netsh, command...)
@@ -147,6 +175,17 @@ func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) erro
 
 func (n *network) Unlock(ctx context.Context) error {
 	netsh := filepath.Join(n.system, "netsh.exe")
+	backup := n.firewallBackup()
+	if _, err := os.Stat(backup); err == nil {
+		// Reading the saved firewall back removes the lock and switches the owner's rules on again.
+		if _, err := n.run(ctx, "", netsh, "advfirewall", "import", backup); err != nil {
+			return errors.New("the firewall settings from before the isolation could not be put back")
+		}
+		if err := os.Remove(backup); err != nil {
+			return errors.New("the saved firewall settings could not be removed")
+		}
+		return nil
+	}
 	var first error
 	for _, command := range isolationRelease() {
 		if _, err := n.run(ctx, "", netsh, command...); err != nil && first == nil && command[0] == "advfirewall" && command[1] == "set" {

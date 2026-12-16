@@ -65,10 +65,11 @@ const (
 	isolationRuleDHCI = "MuninnWard isolation dhcp reply"
 )
 
-// isolationRules are the netsh commands that lock the firewall: the rules that let the agent's
+// isolationRules are the netsh commands that lock the firewall. Every rule there is goes off
+// first: in Windows a rule that allows something wins over "block by default", so a machine
+// would otherwise still answer on remote desktop or SSH. Then come the rules that let the agent's
 // connection to the platform through (replies come back by themselves, the firewall keeps
-// state), then the policy that blocks everything else. The rules are added before the policy
-// changes, so the agent never loses its connection in between. Windows keeps the firewall across
+// state), and last the policy that blocks everything else. Windows keeps the firewall across
 // restarts, so no early unit is needed.
 func isolationRules(gateway []netip.Addr, port int) [][]string {
 	var remote []string
@@ -77,6 +78,7 @@ func isolationRules(gateway []netip.Addr, port int) [][]string {
 	}
 	return [][]string{
 		{"advfirewall", "set", "allprofiles", "state", "on"},
+		{"advfirewall", "firewall", "set", "rule", "name=all", "new", "enable=no"},
 		{"advfirewall", "firewall", "add", "rule", "name=" + isolationRuleOut, "dir=out", "action=allow",
 			"protocol=TCP", "remoteip=" + strings.Join(remote, ","), "remoteport=" + strconv.Itoa(port), "profile=any", "enable=yes"},
 		{"advfirewall", "firewall", "add", "rule", "name=" + isolationRuleDHCP, "dir=out", "action=allow",

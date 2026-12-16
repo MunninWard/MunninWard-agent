@@ -57,7 +57,7 @@ func TestTheIsolationLockAddsItsRulesBeforeItChangesThePolicy(t *testing.T) {
 	}
 	text := strings.Join(joined, "\n")
 	for _, want := range []string{
-		"advfirewall set allprofiles state on",
+		"advfirewall set allprofiles state on\nadvfirewall firewall set rule name=all new enable=no\n",
 		"name=MuninnWard isolation gateway dir=out action=allow protocol=TCP remoteip=198.51.100.20,2001:db8::20 remoteport=443",
 		"protocol=UDP localport=68 remoteport=67",
 	} {
