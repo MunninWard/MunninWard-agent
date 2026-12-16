@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -226,7 +227,9 @@ func TestRealSession(t *testing.T) {
 		t.Skip("needs MW_SESSION and a test machine")
 	}
 	exists := func() bool {
-		return exec.Command("query", "session", session).Run() == nil
+		// query.exe exits with 1 also when it found sessions: only its list counts.
+		out, _ := exec.Command("query", "session").Output()
+		return slices.Contains(strings.Fields(string(out)), session)
 	}
 	if !exists() {
 		t.Fatal("set-up: the session must exist")
