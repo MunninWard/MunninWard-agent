@@ -9,7 +9,7 @@ import (
 
 func TestTheIsolationLetsThroughOnlyThePlatformAndDHCP(t *testing.T) {
 	rules := isolationRules([]netip.Addr{netip.MustParseAddr("203.0.113.9")}, 443)
-	if !strings.Contains(rules, "to 203.0.113.9 port 443 keep state") || !strings.HasSuffix(rules, "block drop quick all\n") {
+	if !strings.Contains(rules, "to 203.0.113.9 port 443 flags any keep state") || !strings.HasSuffix(rules, "block drop quick all\n") {
 		t.Fatalf("unexpected rules:\n%s", rules)
 	}
 	if strings.Contains(rules, "icmp6") {

@@ -31,7 +31,8 @@ func blockRules(target netip.Prefix) string {
 }
 
 // isolationRules let the machine talk to itself, ask for an address and reach the platform on its
-// port. Everything else is dropped.
+// port. Everything else is dropped. "flags any": the agent's connection exists already when the
+// lock is made, and it has to go on working so that the agent can answer the order.
 func isolationRules(gateway []netip.Addr, port int) string {
 	var rules strings.Builder
 	rules.WriteString("pass quick on lo0 all\n")
@@ -41,7 +42,7 @@ func isolationRules(gateway []netip.Addr, port int) string {
 	for _, addr := range gateway {
 		addr = addr.Unmap()
 		ipv6 = ipv6 || addr.Is6()
-		rules.WriteString("pass out quick proto tcp from any to " + addr.String() + " port " + strconv.Itoa(port) + " keep state\n")
+		rules.WriteString("pass out quick proto tcp from any to " + addr.String() + " port " + strconv.Itoa(port) + " flags any keep state\n")
 	}
 	if ipv6 {
 		rules.WriteString("pass quick inet6 proto icmp6 all\n")
