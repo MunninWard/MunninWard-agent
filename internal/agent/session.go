@@ -76,6 +76,12 @@ func closeError(err error) error {
 // session runs one connection. connected reports whether authentication succeeded (the
 // reconnect backoff starts over then); onConnected runs right after it.
 func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool, err error) {
+	// A signal from before this attempt is about an older connection.
+	reconnect := a.reconnectSignal()
+	select {
+	case <-reconnect:
+	default:
+	}
 	dialCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
 	if err := identity.CheckURL(a.state.Mode, a.state.ConnectURL); err != nil {
@@ -285,6 +291,8 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			return true, ctx.Err()
 		case err := <-readErr:
 			return true, closeError(err)
+		case <-reconnect:
+			return true, errors.New("the network adapters changed")
 		case <-heartbeat.C:
 			if err := sendHeartbeat(); err != nil {
 				return true, err

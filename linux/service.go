@@ -31,6 +31,10 @@ func (p *Platform) InstallService(binary string) error {
 // UninstallService stops, disables and removes the unit (state is kept unless removed separately).
 func (p *Platform) UninstallService() error {
 	_ = exec.Command("systemctl", "disable", "--now", "muninnward-agent.service").Run()
+	// The unit that locks the firewall of an isolated machine at boot belongs to the agent.
+	if err := p.RemoveEarlyLock(); err != nil {
+		return err
+	}
 	if err := os.Remove(UnitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove %s: %w", UnitPath, err)
 	}

@@ -105,6 +105,8 @@ type Agent struct {
 	cfg        config.Config
 	cfgVersion int
 	watchers   []chan struct{}
+	// reconnect tells the session that its connection is to be given up.
+	reconnect chan struct{}
 	// Delivery of buffered events pauses until then (quota, rate limit from the gateway).
 	pauseFlushUntil time.Time
 	lastDropped     uint64

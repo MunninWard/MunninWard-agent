@@ -179,6 +179,30 @@ func TestAnAdapterThatComesUpGetsAWindowAndIsClosedAgain(t *testing.T) {
 	}
 }
 
+func TestTheAgentIsToldToReconnectWhenTheNetworkGoesDownOrComesUp(t *testing.T) {
+	r := newRig(t)
+	told := 0
+	r.c.Changed = func() { told++ }
+	if err := r.c.Begin(context.Background(), gateway, 443); err != nil {
+		t.Fatal(err)
+	}
+	r.advance(cutDelay + time.Second)
+	if told != 1 {
+		t.Fatalf("after the cut: told %d times", told)
+	}
+	if err := r.network.Raise(context.Background(), []string{"eth0"}); err != nil {
+		t.Fatal(err)
+	}
+	r.advance(time.Second)
+	if told != 2 {
+		t.Fatalf("when the window opens: told %d times", told)
+	}
+	r.advance(VerifyWindow + time.Second)
+	if told != 3 {
+		t.Fatalf("when the window closes: told %d times", told)
+	}
+}
+
 func TestThePlatformIsolatingAgainClosesTheWindowAtOnce(t *testing.T) {
 	r := newRig(t)
 	_ = r.c.Begin(context.Background(), gateway, 443)

@@ -36,6 +36,7 @@ func (a *Agent) setupIsolation(ctx context.Context) {
 			Network: network,
 			Logger:  a.Logger,
 			Event:   a.agentEvent,
+			Changed: a.dropConnection,
 			Checkin: func() time.Duration {
 				policy, err := response.LoadPolicy(a.Store.Dir)
 				if err != nil {
@@ -58,6 +59,26 @@ func (a *Agent) setupIsolation(ctx context.Context) {
 		}
 		return nil
 	})
+}
+
+// dropConnection ends the connection to the platform, if there is one, so that the agent connects
+// afresh. When an adapter goes down the TCP connection stays open as far as the system is
+// concerned: without this the agent would wait on it through every window in which it could have
+// asked whether the isolation is lifted.
+func (a *Agent) dropConnection() {
+	select {
+	case a.reconnectSignal() <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Agent) reconnectSignal() chan struct{} {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.reconnect == nil {
+		a.reconnect = make(chan struct{}, 1)
+	}
+	return a.reconnect
 }
 
 // isolationLoop is the guard of the isolation.

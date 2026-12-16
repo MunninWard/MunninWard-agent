@@ -84,6 +84,9 @@ type Controller struct {
 	// (zero: never); read each time.
 	Checkin func() time.Duration
 	Now     func() time.Time
+	// Changed is called when the guard took the network down or found or made it up. A connection
+	// from before is dead then, even though nothing has told the program that. It must not block.
+	Changed func()
 
 	mu       sync.Mutex
 	state    State
@@ -270,6 +273,7 @@ func (c *Controller) step(ctx context.Context) {
 		// platform answers with the isolation order again, or with the release.
 		c.verifyAt = now
 		c.selfOpen = false
+		c.changed()
 		c.event("agent.isolation.network_up", "error",
 			"A network adapter came up on an isolated machine; the platform is asked whether the isolation is lifted",
 			map[string]any{"adapters": len(up), "windowSec": int(VerifyWindow.Seconds())})
@@ -314,6 +318,7 @@ func (c *Controller) cut(ctx context.Context, kind cutKind) {
 	}
 	c.state.CutPending = false
 	c.verifyAt, c.selfOpen = time.Time{}, false
+	c.changed()
 	// The time to the next check-in counts from the moment the network went down.
 	c.lastAsk = c.Now()
 	if err := c.save(); err != nil {
@@ -350,6 +355,13 @@ func (c *Controller) checkin(ctx context.Context, now time.Time) {
 		return
 	}
 	c.verifyAt, c.selfOpen = now, true
+	c.changed()
+}
+
+func (c *Controller) changed() {
+	if c.Changed != nil {
+		c.Changed()
+	}
 }
 
 func (c *Controller) event(action, severity, message string, fields map[string]any) {
