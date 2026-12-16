@@ -10,7 +10,7 @@ import (
 // Limits on the rules the platform sends (the platform enforces the same).
 const (
 	MaxRules         = 40
-	MaxMatcherValues = 20
+	MaxMatcherValues = 40
 	MaxMatcherLength = 200
 )
 

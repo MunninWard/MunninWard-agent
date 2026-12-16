@@ -8,8 +8,6 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
-	"golang.org/x/sys/windows/svc"
-	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/MunninWard/MunninWard-agent/internal/posture"
 	"github.com/MunninWard/MunninWard-agent/platform"
@@ -46,22 +44,28 @@ func (postureRegistry) DWORD(path, name string) (uint64, bool, error) {
 }
 
 func (postureRegistry) Service(name string) (installed, running bool, err error) {
-	manager, err := mgr.Connect()
+	// Only the right to read the status is asked for: protected services such as Defender refuse
+	// everything more, even to SYSTEM.
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return false, false, err
 	}
-	defer manager.Disconnect()
-	service, err := manager.OpenService(name)
+	defer func() { _ = windows.CloseServiceHandle(manager) }()
+	namePointer, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return false, false, err
+	}
+	service, err := windows.OpenService(manager, namePointer, windows.SERVICE_QUERY_STATUS)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return false, false, nil
 	}
 	if err != nil {
 		return false, false, err
 	}
-	defer service.Close()
-	status, err := service.Query()
-	if err != nil {
+	defer func() { _ = windows.CloseServiceHandle(service) }()
+	var status windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(service, &status); err != nil {
 		return true, false, err
 	}
-	return true, status.State == svc.Running, nil
+	return true, status.CurrentState == windows.SERVICE_RUNNING, nil
 }
