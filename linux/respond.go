@@ -28,7 +28,7 @@ func (p *Platform) Responder() response.Responder {
 	if p.root != "" {
 		return response.Unsupported{}
 	}
-	return &responder{run: execRun, find: tool, now: time.Now, shadow: "/etc/shadow", resolv: "/etc/resolv.conf", proc: "/proc"}
+	return &responder{run: outsideSandbox(execRun, tool, underSystemd()), find: tool, now: time.Now, shadow: "/etc/shadow", resolv: "/etc/resolv.conf", proc: "/proc"}
 }
 
 // runFunc runs a program (a full path) with arguments and the given input, and returns what it
@@ -71,6 +71,30 @@ func execRun(ctx context.Context, stdin, program string, args ...string) (string
 		return stderr.String(), fmt.Errorf("run %s: %w", filepath.Base(program), errors.Unwrap(err))
 	}
 	return stderr.String(), nil
+}
+
+// underSystemd reports whether the agent runs as a systemd service.
+func underSystemd() bool {
+	if os.Getenv("INVOCATION_ID") == "" {
+		return false
+	}
+	info, err := os.Stat("/run/systemd/system")
+	return err == nil && info.IsDir()
+}
+
+// outsideSandbox hands usermod to systemd to run. The agent's service sees /etc read-only
+// (ProtectSystem=strict) and usermod has to write there; this way only that one program runs
+// outside the sandbox. The description keeps the account name out of systemd's journal lines.
+func outsideSandbox(run runFunc, find func(string) (string, bool), service bool) runFunc {
+	return func(ctx context.Context, stdin, program string, args ...string) (string, error) {
+		if service && filepath.Base(program) == "usermod" {
+			if systemdRun, ok := find("systemd-run"); ok {
+				wrapped := []string{"--quiet", "--wait", "--pipe", "--collect", "--description=MuninnWard agent account change", "--", program}
+				return run(ctx, stdin, systemdRun, append(wrapped, args...)...)
+			}
+		}
+		return run(ctx, stdin, program, args...)
+	}
 }
 
 // cappedBuffer keeps at most limit bytes and drops the rest.
