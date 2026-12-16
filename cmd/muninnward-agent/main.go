@@ -401,6 +401,12 @@ func uninstall(plat platform.Platform, store identity.Store, args []string) erro
 		return fmt.Errorf("uninstall service: %w", err)
 	}
 	if *purge {
+		// The list of blocked addresses goes with the data, so the blocks go first.
+		if capable, ok := plat.(platform.ResponseCapable); ok {
+			if err := response.LiftAllBlocks(context.Background(), store.Dir, capable.Responder()); err != nil {
+				fmt.Fprintln(os.Stderr, "WARNING: "+err.Error()+"; check the firewall on this machine.")
+			}
+		}
 		if err := store.Purge(); err != nil {
 			return fmt.Errorf("remove the agent's data: %w", err)
 		}
