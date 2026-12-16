@@ -176,7 +176,34 @@ func (n *network) Down(ctx context.Context, adapters []string) error {
 	return n.set(ctx, adapters, false)
 }
 func (n *network) Raise(ctx context.Context, adapters []string) error {
-	return n.set(ctx, adapters, true)
+	err := n.set(ctx, adapters, true)
+	n.renew(ctx, adapters)
+	return err
+}
+
+// renew asks for an address again. An adapter that is switched on after it was cut off can sit
+// without one until Windows tries DHCP again by itself, minutes later: a machine whose isolation
+// was lifted would stay unreachable. An adapter with a fixed address refuses, which is fine.
+func (n *network) renew(ctx context.Context, adapters []string) {
+	ipconfig := filepath.Join(n.system, "ipconfig.exe")
+	for _, name := range adapters {
+		if !adapterNameOK(name) {
+			continue
+		}
+		for attempt := 0; attempt < 3; attempt++ {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			attemptCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			_, err := n.run(attemptCtx, "", ipconfig, "/renew", name)
+			cancel()
+			if err == nil {
+				break
+			}
+		}
+	}
 }
 
 func (n *network) set(ctx context.Context, adapters []string, enable bool) error {
