@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -31,6 +32,12 @@ func uninstall(ctx context.Context, plat platform.Platform, store identity.Store
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	return removeWithApproval(ctx, plat, store, *purge, strings.TrimSpace(*codeFlag))
+}
+
+// removeWithApproval removes the agent after the platform approved it with the code (asked for on the
+// terminal when it is empty). An agent that was never enrolled has nobody to ask.
+func removeWithApproval(ctx context.Context, plat platform.Platform, store identity.Store, purge bool, code string) error {
 	key, state, err := store.Load()
 	switch {
 	case errors.Is(err, identity.ErrNotEnrolled):
@@ -39,21 +46,26 @@ func uninstall(ctx context.Context, plat platform.Platform, store identity.Store
 		return fmt.Errorf("read the agent's identity: %w", err)
 	default:
 		who := removal.Identity{AgentID: state.AgentID, PublicKey: identity.PublicKey(key), SigningKey: state.ConfigSigningKey}
-		code := strings.TrimSpace(*codeFlag)
 		if code == "" {
 			code = askForCode()
 		}
-		if err := askPlatform(ctx, store, who, *purge, code); err != nil {
+		if err := askPlatform(ctx, store, who, purge, code); err != nil {
 			return err
 		}
 	}
-	return perform(plat, store, *purge)
+	return perform(plat, store, purge)
 }
 
-// askForCode asks on the terminal (stderr, so the answer is not mixed into piped output).
+// askForCode asks on the terminal (stderr, so the answer is not mixed into piped output). An
+// installer that is piped into a shell has no standard input to read from: the terminal itself is used.
 func askForCode() string {
 	fmt.Fprint(os.Stderr, "Removal code (created in MuninnWard under \"Remove agent\"): ")
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	input := io.Reader(os.Stdin)
+	if tty, err := os.Open(terminalDevice); err == nil {
+		defer tty.Close()
+		input = tty
+	}
+	line, _ := bufio.NewReader(input).ReadString('\n')
 	return strings.TrimSpace(line)
 }
 

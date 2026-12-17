@@ -64,7 +64,11 @@ Usage:
       code for it in MuninnWard ("Remove agent") and give it here (or in MUNINNWARD_REMOVAL_CODE, or when
       asked). Running this is reported to the platform as a critical event, with or without a code.
       --purge also deletes the key, the identity and everything else the agent stored.
-` + response.CLIUsage + `  muninnward-agent guard
+` + response.CLIUsage + `  muninnward-agent prepare [--removal-code CODE]
+      Run by the installers before a new program file is put in place: removes an agent that is already
+      installed on this machine. One without protection (older than 0.5.9) is removed at once; one with
+      protection needs a removal code from MuninnWard, like uninstall does.
+  muninnward-agent guard
       One pass of the guard that keeps the service running (the operating system starts it every few
       seconds; there is no reason to run it by hand).
   muninnward-agent version
@@ -131,6 +135,8 @@ func main() {
 		err = selfRemove(plat, store)
 	case "guard":
 		err = runGuard(plat, store)
+	case "prepare":
+		err = prepare(ctx, plat, store, args)
 	case "actions":
 		err = actions(plat, store, args)
 	case "isolation":
@@ -261,6 +267,9 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 			return err
 		}
 	}
+	if err := refuseToOverwrite(plat, store); err != nil {
+		return err
+	}
 	token, err := readToken(*tokenFlag, *tokenStdin)
 	if err != nil {
 		return err
@@ -323,6 +332,9 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 		if err := requireElevated(isElevated); err != nil {
 			return err
 		}
+	}
+	if err := refuseToOverwrite(plat, store); err != nil {
+		return err
 	}
 	if *gateway == "" {
 		return errors.New("--gateway is required")

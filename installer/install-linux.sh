@@ -11,6 +11,13 @@
 # Existing agent ("Add existing agent", shows a pairing code):
 #   curl -fsSL <release>/install-linux.sh | sudo sh -s -- --pair --gateway wss://agent.example.com
 #
+# An agent that is already installed on the machine is removed first. One from before 0.5.9 has no
+# protection and goes at once. One with protection needs a removal code, created in MuninnWard under
+# "Remove agent" (valid for 10 minutes, usable once):
+#   ... sh -s -- --agent-id <id> --gateway wss://agent.example.com --removal-code XXXX-XXXX
+# Without --removal-code the code is asked for on the terminal. Either way the attempt is reported to
+# the platform as a critical event.
+#
 # As root on a machine without sudo (such as Proxmox), leave out "sudo".
 # The token is read from MUNINNWARD_INSTALL_TOKEN so it does not appear in the process list; it
 # works once and expires within an hour anyway.
@@ -41,16 +48,17 @@ undo() {
 
 # Everything runs in main, so a download that stops halfway runs nothing.
 main() {
-  agent_id='' gateway='' org='' mode='prod' pair=0
+  agent_id='' gateway='' org='' mode='prod' pair=0 removal_code=''
   while [ $# -gt 0 ]; do
     case "$1" in
-      --agent-id | --gateway | --org | --mode)
+      --agent-id | --gateway | --org | --mode | --removal-code)
         [ $# -ge 2 ] || fail "$1 needs a value."
         case "$1" in
           --agent-id) agent_id="$2" ;;
           --gateway) gateway="$2" ;;
           --org) org="$2" ;;
           --mode) mode="$2" ;;
+          --removal-code) removal_code="$2" ;;
         esac
         shift 2
         ;;
@@ -84,6 +92,12 @@ main() {
     fail "download failed."
   actual="$(sha256sum "$tmp/muninnward-agent" | awk '{print $1}')"
   [ "$actual" = "$expected" ] || fail "checksum mismatch for the downloaded agent (expected $expected, got $actual). Not installing."
+
+  # An agent that is already here is removed first, by the new program from the download directory
+  # (the code goes in the environment, not on the command line). Nothing is replaced before that has
+  # succeeded: a protected agent is not overwritten by running the installer.
+  chmod 0755 "$tmp/muninnward-agent"
+  MUNINNWARD_REMOVAL_CODE="$removal_code" "$tmp/muninnward-agent" prepare || fail "the agent that is already installed was not removed, and nothing was changed."
 
   # Copy next to the target, then rename (a running agent keeps its old inode).
   mkdir -p "$TARGET_DIR" "$(dirname "$LINK")"

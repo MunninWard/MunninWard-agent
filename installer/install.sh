@@ -27,13 +27,14 @@ fail() {
   exit 1
 }
 
-agent_id='' gateway='' org='' mode='prod' pair=0
+agent_id='' gateway='' org='' mode='prod' pair=0 removal_code=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent-id) agent_id="${2:-}"; shift 2 ;;
     --gateway) gateway="${2:-}"; shift 2 ;;
     --org) org="${2:-}"; shift 2 ;;
     --mode) mode="${2:-}"; shift 2 ;;
+    --removal-code) removal_code="${2:-}"; shift 2 ;;
     --pair) pair=1; shift ;;
     *) fail "unknown option $1" ;;
   esac
@@ -62,6 +63,13 @@ curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/muninnward-agent" "$BASE_URL/muni
   fail "download failed."
 actual="$(shasum -a 256 "$tmp/muninnward-agent" | awk '{print $1}')"
 [ "$actual" = "$expected" ] || fail "checksum mismatch for the downloaded agent (expected $expected, got $actual). Not installing."
+
+# An agent that is already here is removed first, by the new program from the download directory (the
+# code goes in the environment, not on the command line). One from before 0.5.9 has no protection and
+# goes at once; one with protection needs a removal code from MuninnWard ("Remove agent"). Nothing is
+# replaced before that has succeeded.
+chmod 0755 "$tmp/muninnward-agent"
+MUNINNWARD_REMOVAL_CODE="$removal_code" "$tmp/muninnward-agent" prepare || fail "the agent that is already installed was not removed, and nothing was changed."
 
 mkdir -p "$INSTALL_DIR"
 install -m 0755 -o root -g wheel "$tmp/muninnward-agent" "$INSTALL_DIR/muninnward-agent"

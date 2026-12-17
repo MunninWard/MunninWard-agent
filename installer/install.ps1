@@ -12,6 +12,11 @@
 
   -Mode dev (test installations only) also allows an unencrypted ws:// gateway.
 
+  An agent that is already installed on the machine is removed first. One from before 0.5.9 has no
+  protection and goes at once. One with protection needs a removal code, created in MuninnWard under
+  "Remove agent" (valid for 10 minutes, usable once): add -RemovalCode XXXX-XXXX. Without it the code is
+  asked for. Either way the attempt is reported to the platform as a critical event.
+
   Run in an elevated PowerShell (Administrator). The token is read from MUNINNWARD_INSTALL_TOKEN so
   it does not appear in the process list; it works once and expires within an hour anyway.
 #>
@@ -21,7 +26,8 @@ param(
   [string]$Org,
   [string]$Token,
   [ValidateSet('prod', 'dev')][string]$Mode = 'prod',
-  [switch]$Pair
+  [switch]$Pair,
+  [string]$RemovalCode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +64,20 @@ $actual = (Get-FileHash -Algorithm SHA256 -Path $download).Hash.ToLowerInvariant
 if ($actual -ne $expected.ToLowerInvariant()) {
   Remove-Item $download -Force
   throw "Checksum mismatch for the downloaded agent (expected $expected, got $actual). Not installing."
+}
+
+# An agent that is already here is removed first, by the new program from the download (the code goes in
+# the environment, not on the command line). Nothing is replaced before that has succeeded: a protected
+# agent cannot be stopped, and is not overwritten by running the installer.
+try {
+  if ($RemovalCode) { $env:MUNINNWARD_REMOVAL_CODE = $RemovalCode }
+  & $download prepare
+  if ($LASTEXITCODE -ne 0) { throw "The agent exited with code $LASTEXITCODE." }
+} catch {
+  Remove-Item $download -Force -ErrorAction SilentlyContinue
+  throw "The agent that is already installed was not removed, and nothing was changed. $($_.Exception.Message)"
+} finally {
+  Remove-Item Env:\MUNINNWARD_REMOVAL_CODE -ErrorAction SilentlyContinue
 }
 
 $installDir = Join-Path $env:ProgramFiles 'MuninnWard'

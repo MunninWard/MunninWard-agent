@@ -372,6 +372,20 @@ func (c *Checker) save(b baseline) error {
 	return c.Files.WriteFile(BaselineFile, encoded)
 }
 
+// RecordedVersion is the agent version the baseline was written by ("" when there is none). It tells
+// an installer which generation of the agent is on the machine, before the new program file is put in place.
+func RecordedVersion(files Files) string {
+	raw, err := files.ReadFile(BaselineFile)
+	if err != nil {
+		return ""
+	}
+	var stored baseline
+	if json.Unmarshal(raw, &stored) != nil {
+		return ""
+	}
+	return stored.Version
+}
+
 // Forget removes the baseline (an install or pairing starts over).
 func Forget(stateDir string) {
 	_ = os.Remove(filepath.Join(stateDir, BaselineFile))
