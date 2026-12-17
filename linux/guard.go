@@ -132,6 +132,10 @@ func (k keeper) InstallGuard(binary string) error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return errors.New("systemd was not found")
 	}
+	// The guard's files may be locked: they are put right here, and locked again by the caller.
+	for _, path := range []string{GuardServicePath, GuardTimerPath} {
+		_ = setImmutable(path, false)
+	}
 	if err := os.WriteFile(GuardServicePath, []byte(GuardServiceUnit(binary, k.p.stateDir)), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", GuardServicePath, err)
 	}

@@ -55,6 +55,8 @@ func (u unitProbe) Fingerprints(string) ([]integrity.Fingerprint, error) {
 			errs = append(errs, fmt.Errorf("read %s: %w", what, err))
 			return
 		}
+		// Locking the unit adds a line; the lock has its own check, so it is not a change of the unit.
+		content = withoutLockLine(content)
 		found = append(found, integrity.Fingerprint{
 			Label: label, Kind: integrity.KindService, Hash: integrity.HashBytes(content), What: what,
 		})

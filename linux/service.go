@@ -7,12 +7,18 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 )
 
 // InstallService writes the systemd unit, enables it at boot and (re)starts it.
 func (p *Platform) InstallService(binary string) error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return errors.New("systemd was not found: run 'muninnward-agent run' under your init system instead")
+	}
+	// A service that is locked cannot be written to or restarted: the lock is lifted for the installation.
+	if err := p.Unlock(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(p.stateDir, 0o700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
@@ -29,11 +35,18 @@ func (p *Platform) InstallService(binary string) error {
 	if err := (keeper{p: p}).InstallGuard(binary); err != nil {
 		return fmt.Errorf("install the guard: %w", err)
 	}
+	// Where the file system cannot lock the files the agent runs without the lock and says so.
+	if err := p.Lock(); err != nil {
+		logging.LogError(fmt.Errorf("the service could not be locked: %w", err))
+	}
 	return nil
 }
 
 // UninstallService stops, disables and removes the unit (state is kept unless removed separately).
 func (p *Platform) UninstallService() error {
+	if err := p.Unlock(); err != nil {
+		return err
+	}
 	// The guard goes first, or it would start the agent again.
 	if err := (keeper{p: p}).RemoveGuard(); err != nil {
 		return err

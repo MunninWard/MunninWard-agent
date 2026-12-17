@@ -54,6 +54,10 @@ func (p *Platform) SecureStateDir() error {
 
 // InstallService registers (or updates) the service, sets restart-on-failure and starts it.
 func (p *Platform) InstallService(binary string) error {
+	// A service that is locked cannot be opened for changes: the lock is lifted for the installation.
+	if err := p.Unlock(); err != nil {
+		return err
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("open the service manager (run as Administrator): %w", err)
@@ -108,6 +112,9 @@ func (p *Platform) InstallService(binary string) error {
 	if err := (keeper{p: p}).InstallGuard(binary); err != nil {
 		return fmt.Errorf("install the guard: %w", err)
 	}
+	if err := p.Lock(); err != nil {
+		logging.LogError(fmt.Errorf("the service could not be locked: %w", err))
+	}
 	return nil
 }
 
@@ -127,6 +134,9 @@ func stopService(service *mgr.Service) {
 
 // UninstallService stops and removes the service (state is kept unless removed separately).
 func (p *Platform) UninstallService() error {
+	if err := p.Unlock(); err != nil {
+		return err
+	}
 	// The guard goes first, or it would start the agent again.
 	if err := (keeper{p: p}).RemoveGuard(); err != nil {
 		return err

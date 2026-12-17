@@ -77,6 +77,19 @@ type Guarded interface {
 	Keeper() guard.Keeper
 }
 
+// Lockable is implemented where the agent can make its service, and the guard's job, hard to stop,
+// change or remove (a systemd unit that refuses a stop and cannot be written to, a service ACL, an
+// immutable launchd plist). Whoever is administrator can still undo it, but not unnoticed: the
+// agent reports a lock that was lifted and puts it back. ErrNotSupported where the system cannot.
+type Lockable interface {
+	// Lock puts the lock in place.
+	Lock() error
+	// Unlock lifts it (before the platform-approved removal, and before the service is installed again).
+	Unlock() error
+	// Locked says whether the lock is in place.
+	Locked() (bool, error)
+}
+
 // ShutdownReporter is implemented where the agent can tell that the machine is going down.
 type ShutdownReporter interface {
 	ShuttingDown() bool

@@ -6,10 +6,16 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 )
 
 // InstallService writes the launchd daemon and (re)loads it, which starts the agent.
 func (p *Platform) InstallService(binary string) error {
+	// The job files may be locked: the lock is lifted for the installation.
+	if err := p.Unlock(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(p.stateDir, 0o700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
 	}
@@ -37,11 +43,17 @@ func (p *Platform) InstallService(binary string) error {
 	if err := (keeper{p: p}).InstallGuard(binary); err != nil {
 		return fmt.Errorf("install the guard: %w", err)
 	}
+	if err := p.Lock(); err != nil {
+		logging.LogError(fmt.Errorf("the service could not be locked: %w", err))
+	}
 	return nil
 }
 
 // UninstallService stops and removes the daemon (state is kept).
 func (p *Platform) UninstallService() error {
+	if err := p.Unlock(); err != nil {
+		return err
+	}
 	// The guard goes first, or it would start the agent again.
 	if err := (keeper{p: p}).RemoveGuard(); err != nil {
 		return err

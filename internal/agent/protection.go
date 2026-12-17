@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,12 +24,13 @@ func (a *Agent) protectionLoop(ctx context.Context) {
 	// The agent is up: the reason for its last stop has done its work.
 	guard.ClearLastStop(a.Store.Dir)
 	var lastCheck time.Time
-	degraded := false
+	var guardDegraded, lockDegraded bool
 	for {
 		a.reportGuardNote()
 		if time.Since(lastCheck) >= guardCheckEvery {
 			lastCheck = time.Now()
-			degraded = a.checkGuard(degraded)
+			guardDegraded = a.checkGuard(guardDegraded)
+			lockDegraded = a.checkLock(lockDegraded)
 		}
 		select {
 		case <-ctx.Done():
@@ -72,20 +74,71 @@ func noteMessage(note guard.Marker) string {
 	return "The monitoring agent was stopped without the platform's approval; the guard started it again"
 }
 
+// installedKeeper returns the guard's view of this machine when the agent is installed as a service
+// here. An agent that runs in a terminal (development) has nothing to protect and must not install a
+// guard or a lock.
+func (a *Agent) installedKeeper() (guard.Keeper, bool) {
+	guarded, ok := a.Platform.(platform.Guarded)
+	if !ok || a.Binary == "" {
+		return nil, false
+	}
+	keeper := guarded.Keeper()
+	service, err := keeper.State()
+	if err != nil || !service.Present {
+		return nil, false
+	}
+	return keeper, true
+}
+
+// checkLock looks at the lock on the service and puts it back when somebody lifted it. It reports the
+// problem once, when it starts; degraded says whether the last check found one. A system that cannot
+// lock is not a problem to report: the agent runs without it.
+func (a *Agent) checkLock(degraded bool) bool {
+	problem := ""
+	_ = logging.Catch("lock check", func() error {
+		lockable, ok := a.Platform.(platform.Lockable)
+		if !ok {
+			return nil
+		}
+		if _, installed := a.installedKeeper(); !installed {
+			return nil
+		}
+		locked, err := lockable.Locked()
+		if err != nil {
+			a.Logger.Warn("the lock on the service could not be checked", "err", err)
+			return nil
+		}
+		if locked {
+			return nil
+		}
+		if err := lockable.Lock(); err != nil {
+			if errors.Is(err, platform.ErrNotSupported) {
+				return nil
+			}
+			a.Logger.Error("the lock on the service could not be put back", "err", err)
+			problem = fmt.Sprintf("The lock on the agent's service was lifted and could not be put back (%v)", err)
+			return nil
+		}
+		a.Logger.Warn("the lock on the service was lifted and has been put back")
+		problem = "The lock on the agent's service was lifted; it was put back"
+		return nil
+	})
+	if problem == "" {
+		return false
+	}
+	if !degraded {
+		a.agentEvent("agent.protection.degraded", "error", problem+" (somebody changed the service)", map[string]any{"component": "lock"})
+	}
+	return true
+}
+
 // checkGuard looks at the guard's job and puts it back when it is missing or not running. It
 // reports the problem once, when it starts; degraded says whether the last check found one.
 func (a *Agent) checkGuard(degraded bool) bool {
 	problem := ""
 	_ = logging.Catch("guard check", func() error {
-		guarded, ok := a.Platform.(platform.Guarded)
-		if !ok || a.Binary == "" {
-			return nil
-		}
-		keeper := guarded.Keeper()
-		// Only a machine where the agent is installed as a service has a guard to look after: an agent
-		// that runs in a terminal (development) must not install one.
-		service, err := keeper.State()
-		if err != nil || !service.Present {
+		keeper, installed := a.installedKeeper()
+		if !installed {
 			return nil
 		}
 		state, err := keeper.GuardState()
@@ -106,6 +159,12 @@ func (a *Agent) checkGuard(degraded bool) bool {
 		} else {
 			a.Logger.Warn("the guard was put back", "installed", state.Installed)
 			problem += "; it was put back"
+			// The new guard files are locked like the rest.
+			if lockable, ok := a.Platform.(platform.Lockable); ok {
+				if err := lockable.Lock(); err != nil && !errors.Is(err, platform.ErrNotSupported) {
+					a.Logger.Warn("the guard could not be locked", "err", err)
+				}
+			}
 		}
 		return nil
 	})
