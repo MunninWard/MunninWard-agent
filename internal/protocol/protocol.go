@@ -88,7 +88,22 @@ const (
 	// FeatureRemoval: the platform verifies a removal code typed on the machine (removal.verify,
 	// answered with a signed remove_agent order or removal.denied) and signs the revoked message.
 	FeatureRemoval = "removal"
+	// FeatureProtection: the platform shows how well the agent is protected (heartbeat.protection).
+	FeatureProtection = "protection"
 )
+
+// Protection is what keeps the agent running and hard to switch off, as the agent sees it. The
+// platform shows it on the agent's page; it never reads anything else from it.
+type Protection struct {
+	// Service: the agent runs as an installed service (systemd, Windows service, launchd), not from a terminal.
+	Service bool `json:"service"`
+	// Guard: the job that starts the agent again when somebody stops it is installed and active.
+	Guard bool `json:"guard"`
+	// Locked: the service refuses to be stopped and its files cannot be changed (where the system can lock them).
+	Locked bool `json:"locked"`
+	// LastUnauthorizedAt is when the guard last had to start the agent after a stop nobody had approved.
+	LastUnauthorizedAt string `json:"lastUnauthorizedAt,omitempty"`
+}
 
 // Revoked is the platform telling the agent it was revoked or deleted. It is signed with the pinned
 // key, so that nobody who can reach the connection can make an agent remove itself.
@@ -221,6 +236,8 @@ type Heartbeat struct {
 	// Isolated says whether the machine is cut off from the network by the agent (feature
 	// "response"); the platform answers a machine that is isolated, or should be, with an order.
 	Isolated *bool `json:"isolated,omitempty"`
+	// Protection is how the agent is protected (feature "protection").
+	Protection *Protection `json:"protection,omitempty"`
 }
 
 type ConfigGet struct {

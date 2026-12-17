@@ -91,6 +91,10 @@ type Agent struct {
 	// binarySHA256 is the hash of the program file this process started from; empty for a
 	// development build or when it could not be read (nothing is then reported to the platform).
 	binarySHA256 string
+	// protection is the last reading of the guard and the lock (nil until the protection loop has looked).
+	protection atomic.Pointer[protocol.Protection]
+	// unauthorizedAt is when the guard last started the agent after a stop nobody had approved (unix seconds, 0: never).
+	unauthorizedAt atomic.Int64
 	// responder checks and carries out the platform's orders (nil until Run has an identity).
 	responder *response.Executor
 	// isolation cuts the machine off from the network (nil where the system cannot).

@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/MunninWard/MunninWard-agent/internal/guard"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
+
+// unauthorizedFile remembers when the guard last had to start the agent again, across the restart that
+// follows every such stop.
+const unauthorizedFile = "unauthorized-stop.txt"
 
 const (
 	// guardNotePoll is how often the agent looks for a note from the guard.
@@ -23,6 +29,9 @@ const (
 func (a *Agent) protectionLoop(ctx context.Context) {
 	// The agent is up: the reason for its last stop has done its work.
 	guard.ClearLastStop(a.Store.Dir)
+	if at := a.readUnauthorized(); !at.IsZero() {
+		a.unauthorizedAt.Store(at.Unix())
+	}
 	var lastCheck time.Time
 	var guardDegraded, lockDegraded bool
 	for {
@@ -31,6 +40,7 @@ func (a *Agent) protectionLoop(ctx context.Context) {
 			lastCheck = time.Now()
 			guardDegraded = a.checkGuard(guardDegraded)
 			lockDegraded = a.checkLock(lockDegraded)
+			a.refreshProtection()
 		}
 		select {
 		case <-ctx.Done():
@@ -52,6 +62,7 @@ func (a *Agent) reportGuardNote() {
 			return nil
 		}
 		a.Logger.Error("the guard had to start the agent again: nobody had approved the stop", "how", note.How, "times", note.Count)
+		a.rememberUnauthorized(note.LastAt)
 		a.agentEvent("agent.stopped.unauthorized", "critical", noteMessage(note), map[string]any{
 			"how":         note.How,
 			"detail":      note.Detail,
@@ -60,6 +71,50 @@ func (a *Agent) reportGuardNote() {
 			"lastSeen":    note.LastAt.UTC().Format(time.RFC3339),
 			"downSeconds": int(time.Since(note.FirstAt).Seconds()),
 		})
+		return nil
+	})
+}
+
+// readUnauthorized returns when the guard last had to start the agent (zero when it never did).
+func (a *Agent) readUnauthorized() time.Time {
+	raw, err := a.Store.ReadFile(unauthorizedFile)
+	if err != nil {
+		return time.Time{}
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(string(raw)))
+	if err != nil {
+		return time.Time{}
+	}
+	return at
+}
+
+func (a *Agent) rememberUnauthorized(at time.Time) {
+	a.unauthorizedAt.Store(at.Unix())
+	if err := a.Store.WriteFile(unauthorizedFile, []byte(at.UTC().Format(time.RFC3339))); err != nil {
+		a.Logger.Warn("could not remember when the guard started the agent", "err", err)
+	}
+	a.refreshProtection()
+}
+
+// refreshProtection reads the guard and the lock and keeps the result for the next heartbeat.
+func (a *Agent) refreshProtection() {
+	_ = logging.Catch("protection status", func() error {
+		current := protocol.Protection{}
+		if at := a.unauthorizedAt.Load(); at > 0 {
+			current.LastUnauthorizedAt = time.Unix(at, 0).UTC().Format(time.RFC3339)
+		}
+		if keeper, installed := a.installedKeeper(); installed {
+			current.Service = true
+			if job, err := keeper.GuardState(); err == nil {
+				current.Guard = job.Installed && job.Active
+			}
+			if lockable, ok := a.Platform.(platform.Lockable); ok {
+				if locked, err := lockable.Locked(); err == nil {
+					current.Locked = locked
+				}
+			}
+		}
+		a.protection.Store(&current)
 		return nil
 	})
 }

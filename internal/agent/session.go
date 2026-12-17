@@ -203,6 +203,12 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	exposureSupported := slices.Contains(ok.Features, protocol.FeatureExposure)
 	postureSupported := slices.Contains(ok.Features, protocol.FeaturePosture)
 	removalSupported := slices.Contains(ok.Features, protocol.FeatureRemoval)
+	if slices.Contains(ok.Features, protocol.FeatureProtection) {
+		// The file that remembers the last stop nobody approved is read before the first heartbeat too.
+		if at := a.readUnauthorized(); !at.IsZero() && a.unauthorizedAt.Load() == 0 {
+			a.unauthorizedAt.Store(at.Unix())
+		}
+	}
 
 	sendHeartbeat := func() error {
 		_, applied := a.Config()
@@ -226,7 +232,16 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			state := a.isolated()
 			isolatedNow = &state
 		}
+		var protection *protocol.Protection
+		if slices.Contains(ok.Features, protocol.FeatureProtection) {
+			if protection = a.protection.Load(); protection == nil {
+				// The first heartbeat can come before the protection loop has looked.
+				a.refreshProtection()
+				protection = a.protection.Load()
+			}
+		}
 		return a.send(ctx, conn, "heartbeat", "", protocol.Heartbeat{
+			Protection:           protection,
 			Actions:              actions,
 			Isolated:             isolatedNow,
 			Mode:                 mode,

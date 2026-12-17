@@ -53,3 +53,38 @@ func TestStoppingTheServiceIsCriticalAndLeavesTheReasonForTheGuard(t *testing.T)
 		t.Fatal("somebody stopping the service is read as a stop that needs no alarm")
 	}
 }
+
+func TestHeartbeatSaysHowTheAgentIsProtectedOnlyWhereThePlatformShowsIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		features []string
+		want     bool
+	}{
+		"a gateway that does not know it": {nil, false},
+		"a gateway that shows protection": {[]string{protocol.FeatureProtection}, true},
+	} {
+		gateway := &fakeGateway{features: c.features}
+		a, store := setup(t, gateway)
+		stoppedAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+		if err := store.WriteFile(unauthorizedFile, []byte(stoppedAt.Format(time.RFC3339))); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { _ = a.Run(ctx) }()
+		var beat protocol.Heartbeat
+		_ = json.Unmarshal(waitFor(t, gateway.received, "heartbeat").Payload, &beat)
+		cancel()
+		a.running.Wait()
+		if (beat.Protection != nil) != c.want {
+			t.Fatalf("%s: protection sent = %v", name, beat.Protection != nil)
+		}
+		if c.want {
+			// A test machine has no installed service: nothing is claimed that is not there.
+			if beat.Protection.Service || beat.Protection.Guard || beat.Protection.Locked {
+				t.Errorf("%s: claims protection that is not there: %+v", name, *beat.Protection)
+			}
+			if beat.Protection.LastUnauthorizedAt != stoppedAt.Format(time.RFC3339) {
+				t.Errorf("%s: last stop = %q, want %q", name, beat.Protection.LastUnauthorizedAt, stoppedAt.Format(time.RFC3339))
+			}
+		}
+	}
+}
