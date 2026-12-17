@@ -121,3 +121,19 @@ func TestTheAttemptIsReportedBeforeTheCodeIsAskedFor(t *testing.T) {
 		t.Fatal("the agent was not told before the prompt")
 	}
 }
+
+func TestThePromptEndsWhenTheCommandIsStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan string, 1)
+	go func() { done <- askForCode(ctx) }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case code := <-done:
+		if code != "" {
+			t.Fatalf("a stopped prompt gave a code: %q", code)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the prompt kept waiting for a line after the command was stopped")
+	}
+}

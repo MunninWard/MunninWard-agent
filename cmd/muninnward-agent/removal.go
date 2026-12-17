@@ -51,7 +51,7 @@ func removeWithApproval(ctx context.Context, plat platform.Platform, store ident
 			// The running agent is told before anybody is asked for the code: whoever sees the prompt and
 			// gives up (Ctrl-C, closed terminal) has already been reported as a critical event.
 			announceAttempt(ctx, store, purge)
-			code = askForCode()
+			code = askForCode(ctx)
 		}
 		if err := askPlatform(ctx, store, who, purge, code); err != nil {
 			return err
@@ -77,15 +77,29 @@ func announceAttempt(ctx context.Context, store identity.Store, purge bool) {
 
 // askForCode asks on the terminal (stderr, so the answer is not mixed into piped output). An
 // installer that is piped into a shell has no standard input to read from: the terminal itself is used.
-func askForCode() string {
+//
+// The read happens beside the wait for ctx: Ctrl-C (or a stop signal) ends the prompt at once instead of
+// waiting for a line that nobody types. An empty answer is then an attempt without a code.
+func askForCode(ctx context.Context) string {
 	fmt.Fprint(os.Stderr, "Removal code (created in MuninnWard under \"Remove agent\"): ")
 	input := io.Reader(os.Stdin)
 	if tty, err := os.Open(terminalDevice); err == nil {
 		defer tty.Close()
 		input = tty
 	}
-	line, _ := bufio.NewReader(input).ReadString('\n')
-	return strings.TrimSpace(line)
+	answer := make(chan string, 1)
+	go func() {
+		defer logging.Recover("read the removal code")
+		line, _ := bufio.NewReader(input).ReadString('\n')
+		answer <- strings.TrimSpace(line)
+	}()
+	select {
+	case line := <-answer:
+		return line
+	case <-ctx.Done():
+		fmt.Fprintln(os.Stderr)
+		return ""
+	}
 }
 
 // askPlatform hands the request to the running agent and waits for the platform's proof. The agent
