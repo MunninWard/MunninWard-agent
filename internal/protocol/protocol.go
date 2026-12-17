@@ -113,7 +113,8 @@ type RemovalVerify struct {
 	Purge     bool   `json:"purge"`
 }
 
-// RemovalDenied says the code was refused. Code is one of invalid, expired, locked or unsupported.
+// RemovalDenied says the code was refused. Code is one of invalid, expired, locked, none (no code was
+// created), unavailable or unsupported.
 type RemovalDenied struct {
 	RequestID    string `json:"requestId"`
 	Code         string `json:"code"`

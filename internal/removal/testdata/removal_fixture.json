@@ -1,0 +1,8 @@
+{
+  "configSigningKey": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "agentId": "22222222-2222-4222-8222-222222222222",
+  "agentPublicKey": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+  "now": 1800000000000,
+  "revokedFrame": "{\"v\":1,\"type\":\"revoked\",\"payload\":{\"issuedAt\":1800000000000,\"expiresAt\":1800000600000,\"signature\":\"ywVvZlOk6_1hFywZtSloYm34bREQ6ljpc_pBqlqTX9J2MrCqergmBKM2nb9R9AoCHnJrO5K7Tyt8UxSQxjBdBA\"}}",
+  "orderFrame": "{\"v\":1,\"type\":\"action.order\",\"id\":\"5db6e64b-61ee-4ca9-8502-da7e06613b23\",\"payload\":{\"id\":\"5db6e64b-61ee-4ca9-8502-da7e06613b23\",\"action\":\"remove_agent\",\"params\":{\"requestId\":\"req-fixture\",\"purge\":true},\"issuedAt\":1800000000000,\"expiresAt\":1800000300000,\"signature\":\"LAinnSgHEBQ5uMYM7ZClchzv1obl7j1YAZXOiQ6zYJDNDEUgbxNjjwhSaeP4Ev-zYd2ADRGAUoBgRDyz1B6tDA\"}}"
+}

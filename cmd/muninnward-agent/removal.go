@@ -123,6 +123,10 @@ func denialError(denial removal.Denial) error {
 		return errors.New("the removal code has expired: create a new one in MuninnWard")
 	case "locked":
 		return errors.New("the removal code is locked after too many wrong attempts: create a new one in MuninnWard")
+	case "none":
+		return errors.New("no removal code has been created for this agent: create one in MuninnWard (Remove agent)")
+	case "unavailable":
+		return errors.New("the platform could not check the code just now: try again in a minute")
 	case "unsupported":
 		return errors.New("the platform cannot check removal codes: it has to be updated first")
 	case "no_code":
