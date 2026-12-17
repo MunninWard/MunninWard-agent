@@ -106,3 +106,18 @@ func TestWithoutACodeTheAttemptIsStillHandedToTheAgentAndNothingIsRemoved(t *tes
 		t.Fatal("the agent never saw the attempt")
 	}
 }
+
+func TestTheAttemptIsReportedBeforeTheCodeIsAskedFor(t *testing.T) {
+	store := agentStore(t)
+	taken := make(chan removal.Request, 1)
+	runningAgent(t, store.Dir, func(request removal.Request) { taken <- request })
+	announceAttempt(context.Background(), store, true)
+	select {
+	case request := <-taken:
+		if request.Code != "" || !request.Purge || request.Origin.PID == 0 {
+			t.Fatalf("the announced attempt is wrong: %+v", request)
+		}
+	default:
+		t.Fatal("the agent was not told before the prompt")
+	}
+}

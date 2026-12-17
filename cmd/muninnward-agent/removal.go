@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/platform"
@@ -47,6 +48,9 @@ func removeWithApproval(ctx context.Context, plat platform.Platform, store ident
 	default:
 		who := removal.Identity{AgentID: state.AgentID, PublicKey: identity.PublicKey(key), SigningKey: state.ConfigSigningKey}
 		if code == "" {
+			// The running agent is told before anybody is asked for the code: whoever sees the prompt and
+			// gives up (Ctrl-C, closed terminal) has already been reported as a critical event.
+			announceAttempt(ctx, store, purge)
 			code = askForCode()
 		}
 		if err := askPlatform(ctx, store, who, purge, code); err != nil {
@@ -54,6 +58,21 @@ func removeWithApproval(ctx context.Context, plat platform.Platform, store ident
 		}
 	}
 	return perform(plat, store, purge)
+}
+
+// announceAttempt hands the running agent an attempt without a code, so it is reported at once.
+// What it answers does not matter: the attempt is what counts.
+func announceAttempt(ctx context.Context, store identity.Store, purge bool) {
+	if err := logging.Catch("announce removal attempt", func() error {
+		request := removal.Request{ID: removal.NewRequestID(), Purge: purge, At: time.Now().UTC(), Origin: removal.CaptureOrigin()}
+		if err := removal.WriteRequest(store.Dir, request); err != nil {
+			return fmt.Errorf("hand the attempt to the agent: %w", err)
+		}
+		waitUntilTaken(ctx, store)
+		return nil
+	}); err != nil {
+		logging.LogError(err)
+	}
 }
 
 // askForCode asks on the terminal (stderr, so the answer is not mixed into piped output). An
