@@ -32,6 +32,13 @@ fail() {
   exit 1
 }
 
+# The installation failed after the program file was put in place: remove it again.
+undo() {
+  rm -f "$TARGET" "$LINK" "$TARGET.new" "$LINK.new"
+  rmdir "$TARGET_DIR" 2>/dev/null || true
+  fail "the installation was not completed, and nothing was left on this machine."
+}
+
 # Everything runs in main, so a download that stops halfway runs nothing.
 main() {
   agent_id='' gateway='' org='' mode='prod' pair=0
@@ -87,12 +94,14 @@ main() {
   ln -sfn "$TARGET" "$LINK.new"
   mv -f "$LINK.new" "$LINK"
 
+  # The agent undoes its own installation when the service does not come up and connect; the
+  # program file goes with it, so a failed installation leaves nothing behind.
   if [ "$pair" -eq 1 ]; then
-    "$TARGET" pair --gateway "$gateway" --mode "$mode"
+    "$TARGET" pair --gateway "$gateway" --mode "$mode" || undo
   elif [ -n "$org" ]; then
-    "$TARGET" install --agent-id "$agent_id" --gateway "$gateway" --org "$org" --mode "$mode"
+    "$TARGET" install --agent-id "$agent_id" --gateway "$gateway" --org "$org" --mode "$mode" || undo
   else
-    "$TARGET" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode"
+    "$TARGET" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode" || undo
   fi
   echo "MuninnWard agent installed. It runs as the systemd service muninnward-agent."
 }

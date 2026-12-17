@@ -77,6 +77,11 @@ try {
     & $exe @arguments
   }
   if ($LASTEXITCODE -ne 0) { throw "The agent exited with code $LASTEXITCODE." }
+} catch {
+  # The agent undoes its own installation (the service and its data); the program file goes with it.
+  Remove-Item -Force -ErrorAction SilentlyContinue $exe
+  Remove-Item -ErrorAction SilentlyContinue $installDir
+  throw "The installation was not completed, and nothing was left on this machine. $($_.Exception.Message)"
 } finally {
   Remove-Item Env:\MUNINNWARD_INSTALL_TOKEN -ErrorAction SilentlyContinue
 }

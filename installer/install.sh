@@ -66,11 +66,18 @@ actual="$(shasum -a 256 "$tmp/muninnward-agent" | awk '{print $1}')"
 mkdir -p "$INSTALL_DIR"
 install -m 0755 -o root -g wheel "$tmp/muninnward-agent" "$INSTALL_DIR/muninnward-agent"
 
+# The agent undoes its own installation when the service does not come up and connect; the program
+# file goes with it, so a failed installation leaves nothing behind.
+undo() {
+  rm -f "$INSTALL_DIR/muninnward-agent"
+  rmdir "$INSTALL_DIR" 2>/dev/null || true
+  fail "the installation was not completed, and nothing was left on this machine."
+}
 if [ "$pair" -eq 1 ]; then
-  "$INSTALL_DIR/muninnward-agent" pair --gateway "$gateway" --mode "$mode"
+  "$INSTALL_DIR/muninnward-agent" pair --gateway "$gateway" --mode "$mode" || undo
 elif [ -n "$org" ]; then
-  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --org "$org" --mode "$mode"
+  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --org "$org" --mode "$mode" || undo
 else
-  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode"
+  "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode" || undo
 fi
 echo "MuninnWard agent installed. It runs as the launchd daemon se.muninnward.agent."

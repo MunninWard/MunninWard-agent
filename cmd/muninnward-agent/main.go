@@ -246,6 +246,11 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if withService && !*noService {
+		if err := requireElevated(isElevated); err != nil {
+			return err
+		}
+	}
 	token, err := readToken(*tokenFlag, *tokenStdin)
 	if err != nil {
 		return err
@@ -293,7 +298,7 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	// A new installation starts from what is on the machine now.
 	integrity.Forget(store.Dir)
 	fmt.Printf("Enrolled agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
-	return startService(plat, withService && !*noService)
+	return startService(ctx, plat, store, withService && !*noService)
 }
 
 func pair(ctx context.Context, plat platform.Platform, store identity.Store, args []string) error {
@@ -303,6 +308,11 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 	modeFlag := modeFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if !*noService {
+		if err := requireElevated(isElevated); err != nil {
+			return err
+		}
 	}
 	if *gateway == "" {
 		return errors.New("--gateway is required")
@@ -348,27 +358,7 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 	// A new installation starts from what is on the machine now.
 	integrity.Forget(store.Dir)
 	fmt.Printf("Paired: agent %s in organization %s.\n", assigned.AgentID, assigned.OrganizationID)
-	return startService(plat, !*noService)
-}
-
-func startService(plat platform.Platform, enabled bool) error {
-	if !enabled {
-		fmt.Println("Start the agent with: muninnward-agent run")
-		return nil
-	}
-	binary, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("find the agent binary: %w", err)
-	}
-	if err := plat.InstallService(binary); err != nil {
-		if errors.Is(err, platform.ErrNotSupported) {
-			fmt.Println("Service installation is not available on this OS yet; start the agent with: muninnward-agent run")
-			return nil
-		}
-		return fmt.Errorf("install service: %w", err)
-	}
-	fmt.Println("Service installed and started.")
-	return nil
+	return startService(ctx, plat, store, !*noService)
 }
 
 func status(ctx context.Context, plat platform.Platform, store identity.Store) error {

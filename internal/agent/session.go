@@ -148,6 +148,7 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 		return false, fmt.Errorf("handshake: invalid auth.ok: %w", err)
 	}
 	a.Logger.Info("connected", "agentId", a.state.AgentID, "configVersion", ok.ConfigVersion)
+	a.markConnected()
 	if usingNext {
 		// The platform already has the rotated key: make it the agent's key.
 		if err := a.Store.PromoteNextKey(); err != nil {
