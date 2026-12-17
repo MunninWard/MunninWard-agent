@@ -6,7 +6,9 @@ the MuninnWard agent protocol docs.
 
 | Path | Contents |
 | --- | --- |
-| `cmd/muninnward-agent` | CLI: `install`, `pair`, `run`, `status`, `uninstall`, `version` |
+| `cmd/muninnward-agent` | CLI: `install`, `pair`, `run`, `status`, `uninstall`, `prepare`, `guard`, `version` |
+| `internal/guard` | The guard: starts the service again after a stop nobody approved, and leaves a note for the agent to report |
+| `internal/removal` | Removal codes and the proofs (signed order or revoked message) that let an agent be removed |
 | `internal/protocol` | Wire types, signed texts, canonical JSON (checked against a fixture from the gateway) |
 | `internal/identity` | Ed25519 key pair and assigned identity (files with mode 0600) |
 | `internal/enroll` | `POST /v1/enroll` and pairing (`/v1/pair`) |
@@ -48,6 +50,21 @@ the MuninnWard agent protocol docs.
 - **Existing agent (Add existing agent):** run `muninnward-agent pair --gateway
   wss://agent.example.com` (or `install-linux.sh --pair` / `install.ps1 -Pair` / `install.sh --pair`) and enter the code
   it shows in the project.
+
+### Protection (0.5.9)
+
+- The agent is a **native service**, not Docker, and the installation needs root or Administrator (it stops before
+  anything is changed otherwise).
+- A **guard** (systemd timer, scheduled task, launchd job) starts the service again within seconds if it is stopped,
+  disabled or removed, and the agent reports it as a critical event. The service and the guard are **locked** against
+  manual stops and changes where the system can lock them.
+- An installed agent is **removed only with the platform's approval**: `uninstall --code XXXX-XXXX` with a code created in
+  MuninnWard (Access > Create removal code), or the signed message the platform sends when the agent is revoked or deleted.
+  Running `uninstall` is reported as a critical event with or without a code.
+- **Installing over an agent:** the installers remove an agent that is already there first (`prepare`). One from before
+  0.5.9 goes at once; a protected one needs the code (`--removal-code` / `-RemovalCode` / `MUNINNWARD_REMOVAL_CODE`).
+- Limit: someone with root can still undo the local protection (and the platform sees that happen). The protection makes it
+  expensive and visible; it does not make it impossible.
 
 ### Mode: prod or dev
 
