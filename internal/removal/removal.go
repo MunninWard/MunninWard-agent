@@ -213,6 +213,13 @@ func ReadDenial(dir string) (denial Denial, ok bool, err error) {
 	return denial, true, nil
 }
 
+// ClearRequest removes the request and the refusal, and keeps the approval.
+func ClearRequest(dir string) {
+	for _, name := range []string{RequestFile, DenialFile} {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+}
+
 // Clear removes the files of a request.
 func Clear(dir string) {
 	for _, name := range []string{RequestFile, ApprovalFile, DenialFile} {

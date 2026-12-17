@@ -52,6 +52,15 @@ func TestTheCommandWaitsForTheProofAndChecksItItself(t *testing.T) {
 	if err := askPlatform(context.Background(), store, who, true, "GOOD-CODE"); err != nil {
 		t.Fatalf("a proof from the platform is refused: %v", err)
 	}
+	// The proof stays until the service has been stopped: the running agent has to see it then, or the
+	// stop would be counted as one nobody approved (and the guard would start the agent again).
+	if !removal.Approved(store.Dir, who, time.Now()) {
+		t.Fatal("the approval was cleared before the service was stopped")
+	}
+	if _, ok, _ := removal.TakeRequest(store.Dir); ok {
+		t.Fatal("the request stayed behind")
+	}
+	removal.Clear(store.Dir)
 
 	runningAgent(t, store.Dir, func(request removal.Request) { sign(request, true) })
 	if err := askPlatform(context.Background(), store, who, true, "GOOD-CODE"); err == nil || !strings.Contains(err.Error(), "nothing is removed") {
@@ -63,6 +72,20 @@ func TestTheCommandWaitsForTheProofAndChecksItItself(t *testing.T) {
 	})
 	if err := askPlatform(context.Background(), store, who, false, "WRONG"); err == nil || !strings.Contains(err.Error(), "1 attempts left") {
 		t.Fatalf("a refusal is not reported: %v", err)
+	}
+}
+
+func TestACodeOfTheWrongShapeIsSaidToBeNoCodeAtAll(t *testing.T) {
+	store := agentStore(t)
+	runningAgent(t, store.Dir, func(request removal.Request) {
+		_ = removal.WriteDenial(store.Dir, removal.Denial{RequestID: request.ID, Code: "invalid", AttemptsLeft: 0})
+	})
+	err := askPlatform(context.Background(), store, removal.Identity{AgentID: "agent-1"}, false, "ZZZZ-0001")
+	if err == nil || !strings.Contains(err.Error(), "not a removal code") || strings.Contains(err.Error(), "attempts left") {
+		t.Fatalf("a malformed code is reported as a wrong guess: %v", err)
+	}
+	if _, ok, _ := removal.ReadApproval(store.Dir); ok {
+		t.Fatal("an approval appeared")
 	}
 }
 

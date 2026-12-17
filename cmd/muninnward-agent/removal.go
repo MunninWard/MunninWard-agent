@@ -77,7 +77,16 @@ func askPlatform(ctx context.Context, store identity.Store, who removal.Identity
 	if err := removal.WriteRequest(store.Dir, request); err != nil {
 		return fmt.Errorf("hand the request to the agent: %w", err)
 	}
-	defer removal.Clear(store.Dir)
+	// The approval stays when the platform gave it: the running agent has to see it while the service is
+	// stopped, or the stop would count as one nobody approved (perform clears it afterwards).
+	approved := false
+	defer func() {
+		if approved {
+			removal.ClearRequest(store.Dir)
+			return
+		}
+		removal.Clear(store.Dir)
+	}()
 	if code == "" {
 		waitUntilTaken(ctx, store)
 		return errors.New("a removal code is required. This attempt was reported to the platform. Create a code in MuninnWard (Remove agent) and run the command again")
@@ -96,6 +105,7 @@ func askPlatform(ctx context.Context, store identity.Store, who removal.Identity
 				return fmt.Errorf("the approval does not verify, nothing is removed: %w", err)
 			}
 			fmt.Println("The platform approved the removal.")
+			approved = true
 			return nil
 		}
 		select {
@@ -130,6 +140,9 @@ func waitUntilTaken(ctx context.Context, store identity.Store) {
 func denialError(denial removal.Denial) error {
 	switch denial.Code {
 	case "invalid":
+		if denial.AttemptsLeft <= 0 {
+			return errors.New("that is not a removal code: it is eight letters and digits like K7QM-4XPD")
+		}
 		return fmt.Errorf("the removal code is wrong (%d attempts left)", denial.AttemptsLeft)
 	case "expired":
 		return errors.New("the removal code has expired: create a new one in MuninnWard")
