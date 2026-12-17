@@ -22,6 +22,9 @@ const (
 	guardNotePoll = 5 * time.Second
 	// guardCheckEvery is how often the agent looks at the guard's own job.
 	guardCheckEvery = time.Minute
+	// firstGuardCheck is how long after it starts the agent first looks at the guard and the lock. An
+	// installation starts the service before it has put the guard and the lock in place, and that is no alarm.
+	firstGuardCheck = 45 * time.Second
 )
 
 // protectionLoop is the agent's half of the guard: it reports what the guard had to do, and puts
@@ -32,7 +35,9 @@ func (a *Agent) protectionLoop(ctx context.Context) {
 	if at := a.readUnauthorized(); !at.IsZero() {
 		a.unauthorizedAt.Store(at.Unix())
 	}
-	var lastCheck time.Time
+	// The first look is a little after the start: refreshProtection (for the heartbeat) has no alarm in it.
+	lastCheck := time.Now().Add(firstGuardCheck - guardCheckEvery)
+	a.refreshProtection()
 	var guardDegraded, lockDegraded bool
 	for {
 		a.reportGuardNote()
