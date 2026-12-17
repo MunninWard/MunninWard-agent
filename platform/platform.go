@@ -10,6 +10,7 @@ import (
 
 	"github.com/MunninWard/MunninWard-agent/internal/config"
 	"github.com/MunninWard/MunninWard-agent/internal/exposure"
+	"github.com/MunninWard/MunninWard-agent/internal/guard"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/integrity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
@@ -68,6 +69,12 @@ type KeyProtecting interface {
 // unit, the launchd job, the Windows service) and the permissions around its key.
 type IntegrityProber interface {
 	IntegrityProbe() integrity.Probe
+}
+
+// Guarded is implemented where the agent runs with a guard: a second job that starts the agent again
+// when somebody stops, disables or removes its service without the platform's approval.
+type Guarded interface {
+	Keeper() guard.Keeper
 }
 
 // ShutdownReporter is implemented where the agent can tell that the machine is going down.

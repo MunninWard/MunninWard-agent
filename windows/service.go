@@ -104,6 +104,10 @@ func (p *Platform) InstallService(binary string) error {
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("start the service: %w", err)
 	}
+	// The guard starts the agent again if somebody stops it; without it the agent would be easy to switch off.
+	if err := (keeper{p: p}).InstallGuard(binary); err != nil {
+		return fmt.Errorf("install the guard: %w", err)
+	}
 	return nil
 }
 
@@ -123,6 +127,10 @@ func stopService(service *mgr.Service) {
 
 // UninstallService stops and removes the service (state is kept unless removed separately).
 func (p *Platform) UninstallService() error {
+	// The guard goes first, or it would start the agent again.
+	if err := (keeper{p: p}).RemoveGuard(); err != nil {
+		return err
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("open the service manager (run as Administrator): %w", err)

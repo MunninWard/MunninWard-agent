@@ -131,19 +131,44 @@ func TestTheRequestWithTheCodeLeavesTheDiskWhenItIsTaken(t *testing.T) {
 	}
 }
 
-func TestAStopIsExpectedOnlyForAWhileAfterAnApproval(t *testing.T) {
+func TestAStopIsApprovedOnlyByAProofThatVerifiesAndHasNotRunOut(t *testing.T) {
+	f := newFixture(t)
 	dir := t.TempDir()
 	now := time.Now()
-	if StopExpected(dir, now) {
-		t.Fatal("a stop is expected without an approval")
+	if Approved(dir, f.who, now) {
+		t.Fatal("a stop is approved without any proof")
 	}
-	if err := ExpectStop(dir, now); err != nil {
+
+	order := f.order("req-1", true, now)
+	if err := WriteApproval(dir, Approval{Kind: KindOrder, Order: &order, Purge: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !StopExpected(dir, now.Add(time.Minute)) {
-		t.Fatal("the stop is not expected right after the approval")
+	if !Approved(dir, f.who, now.Add(time.Minute)) {
+		t.Fatal("a removal order from the platform is not enough")
 	}
-	if StopExpected(dir, now.Add(StopWindow+time.Minute)) {
-		t.Fatal("the approval never ends")
+	if Approved(dir, f.who, now.Add(time.Hour)) {
+		t.Fatal("an order that ran out still approves a stop")
+	}
+	other := newFixture(t)
+	if Approved(dir, other.who, now) {
+		t.Fatal("an order signed for another platform key approves a stop")
+	}
+
+	// A file made by hand, or an order signed with another key, is no approval.
+	forged := f.order("req-2", true, now)
+	forged.Signature = other.order("req-2", true, now).Signature
+	if err := WriteApproval(dir, Approval{Kind: KindOrder, Order: &forged, Purge: true}); err != nil {
+		t.Fatal(err)
+	}
+	if Approved(dir, f.who, now) {
+		t.Fatal("a forged order approves a stop")
+	}
+
+	revoked := f.revoked(now, now.Add(10*time.Minute))
+	if err := WriteApproval(dir, Approval{Kind: KindRevoked, Revoked: &revoked, Purge: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !Approved(dir, f.who, now) {
+		t.Fatal("a revoked message from the platform is not enough")
 	}
 }

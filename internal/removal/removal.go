@@ -41,15 +41,12 @@ const (
 	RequestFile  = "removal-request.json"  // written by the command, taken by the service
 	ApprovalFile = "removal-approved.json" // written by the service when the platform said yes
 	DenialFile   = "removal-denied.json"   // written by the service when the platform said no
-	StopFile     = "removal-expected.json" // the service is about to be stopped on purpose
 )
 
 const (
 	// RevokedMaxLifetime is the longest a revoked message may be valid.
 	RevokedMaxLifetime = 15 * time.Minute
 	revokedSkew        = 2 * time.Minute
-	// StopWindow is how long a stop counts as expected after an approval.
-	StopWindow = 15 * time.Minute
 	// Kinds of approval.
 	KindOrder   = "order"
 	KindRevoked = "revoked"
@@ -216,30 +213,31 @@ func ReadDenial(dir string) (denial Denial, ok bool, err error) {
 	return denial, true, nil
 }
 
-// Clear removes the files of a request (not the stop marker).
+// Clear removes the files of a request.
 func Clear(dir string) {
 	for _, name := range []string{RequestFile, ApprovalFile, DenialFile} {
 		_ = os.Remove(filepath.Join(dir, name))
 	}
 }
 
-type stopMarker struct {
-	Until time.Time `json:"until"`
-}
-
-// ExpectStop records that the service is about to be stopped on purpose, so the stop is not
-// reported as one nobody ordered.
-func ExpectStop(dir string, now time.Time) error {
-	return write(dir, StopFile, stopMarker{Until: now.Add(StopWindow)})
-}
-
-// StopExpected says whether a removal has been approved recently.
-func StopExpected(dir string, now time.Time) bool {
-	var marker stopMarker
-	if err := read(dir, StopFile, &marker); err != nil {
+// Approved says whether a proof of an approved removal is on disk right now: a removal order or a
+// revoked message that verifies against the pinned key and has not run out. It is what tells a stop
+// that the platform asked for from one that somebody made; a file written by whoever has no
+// approval from the platform does not count.
+func Approved(dir string, who Identity, now time.Time) bool {
+	approval, ok, err := ReadApproval(dir)
+	if err != nil || !ok {
 		return false
 	}
-	return now.Before(marker.Until)
+	requestID := ""
+	if approval.Kind == KindOrder && approval.Order != nil {
+		var params Params
+		if err := json.Unmarshal(approval.Order.Params, &params); err != nil {
+			return false
+		}
+		requestID = params.RequestID
+	}
+	return VerifyApproval(approval, who, requestID, now) == nil
 }
 
 // VerifyApproval checks the proof against the platform's pinned key. requestID is the request

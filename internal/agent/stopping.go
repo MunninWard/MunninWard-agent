@@ -7,6 +7,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/MunninWard/MunninWard-agent/internal/guard"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
@@ -35,7 +36,7 @@ func (a *Agent) stopReason(ctx context.Context) string {
 	case errors.Is(cause, platform.ErrSystemShutdown):
 		return StopShutdown
 	}
-	if removal.StopExpected(a.Store.Dir, time.Now()) {
+	if removal.Approved(a.Store.Dir, a.identityForRemoval(), time.Now()) {
 		return StopRemoval
 	}
 	if reporter, ok := a.Platform.(platform.ShutdownReporter); ok && reporter.ShuttingDown() {
@@ -45,16 +46,21 @@ func (a *Agent) stopReason(ctx context.Context) string {
 }
 
 // recordStop buffers the event that says why the agent stops, once. A stop of the service by
-// somebody is a warning: it is how monitoring is switched off.
+// somebody is critical: it is how monitoring is switched off, and the platform has not approved it.
+// The reason is also written to disk, so the guard can tell a stop for an update from one that was
+// nobody's business.
 func (a *Agent) recordStop(ctx context.Context) {
 	if !a.stopRecorded.CompareAndSwap(false, true) {
 		return
 	}
 	reason := a.stopReason(ctx)
+	if err := guard.WriteLastStop(a.Store.Dir, reason, time.Now()); err != nil {
+		a.Logger.Warn("could not record why the agent stops", "err", err)
+	}
 	severity, message := "info", "The monitoring agent stops for an update"
 	switch reason {
 	case StopService:
-		severity, message = "warning", "The monitoring agent was stopped"
+		severity, message = "critical", "The monitoring agent was stopped without the platform's approval; the guard starts it again"
 	case StopShutdown:
 		message = "The monitoring agent stops because the machine is shutting down"
 	case StopRemoval:

@@ -25,11 +25,19 @@ func (p *Platform) InstallService(binary string) error {
 			return fmt.Errorf("systemctl %v: %w: %s", args, err, out)
 		}
 	}
+	// The guard starts the agent again if somebody stops it; without it the agent would be easy to switch off.
+	if err := (keeper{p: p}).InstallGuard(binary); err != nil {
+		return fmt.Errorf("install the guard: %w", err)
+	}
 	return nil
 }
 
 // UninstallService stops, disables and removes the unit (state is kept unless removed separately).
 func (p *Platform) UninstallService() error {
+	// The guard goes first, or it would start the agent again.
+	if err := (keeper{p: p}).RemoveGuard(); err != nil {
+		return err
+	}
 	_ = exec.Command("systemctl", "disable", "--now", "muninnward-agent.service").Run()
 	// The unit that locks the firewall of an isolated machine at boot belongs to the agent.
 	if err := p.RemoveEarlyLock(); err != nil {

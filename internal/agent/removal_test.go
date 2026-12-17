@@ -61,7 +61,7 @@ func TestAgentRemovesItselfWhenTheSignedRevokedMessageArrives(t *testing.T) {
 	if err != nil || !ok || approval.Kind != removal.KindRevoked {
 		t.Fatalf("the revoked message was not kept for the removal: %+v %v %v", approval, ok, err)
 	}
-	if !removal.StopExpected(store.Dir, time.Now()) {
+	if !removal.Approved(store.Dir, a.identityForRemoval(), time.Now()) {
 		t.Fatal("the stop is not marked as expected")
 	}
 }

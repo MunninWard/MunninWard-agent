@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/ed25519"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +29,12 @@ const removalPollEvery = time.Second
 
 // identityForRemoval is what a removal proof is checked against.
 func (a *Agent) identityForRemoval() removal.Identity {
-	return removal.Identity{AgentID: a.state.AgentID, PublicKey: identity.PublicKey(a.key), SigningKey: a.state.ConfigSigningKey}
+	who := removal.Identity{AgentID: a.state.AgentID, SigningKey: a.state.ConfigSigningKey}
+	// An agent without its key (a test) has nothing a revoked message could name.
+	if len(a.key) == ed25519.PrivateKeySize {
+		who.PublicKey = identity.PublicKey(a.key)
+	}
+	return who
 }
 
 // removalLoop picks up what `muninnward-agent uninstall` asks. The attempt is a critical event at
@@ -137,9 +143,6 @@ func (a *Agent) handleRemovalOrder(ctx context.Context, conn *websocket.Conn, or
 	a.mu.Lock()
 	a.pendingRemoval = nil
 	a.mu.Unlock()
-	if err := removal.ExpectStop(a.Store.Dir, time.Now()); err != nil {
-		a.Logger.Warn("could not record the expected stop", "err", err)
-	}
 	if err := removal.WriteApproval(a.Store.Dir, approval); err != nil {
 		a.Logger.Error("could not store the removal approval", "err", err)
 		state, code = response.StateFailed, response.CodeInternalError
@@ -178,9 +181,6 @@ func (a *Agent) selfRemove(ctx context.Context) error {
 	}
 	a.Logger.Error("the platform revoked this agent; removing the agent from this machine")
 	a.agentEvent("agent.removed", "warning", "The agent was revoked by the platform and removes itself from this machine", nil)
-	if err := removal.ExpectStop(a.Store.Dir, time.Now()); err != nil {
-		a.Logger.Warn("could not record the expected stop", "err", err)
-	}
 	approval := removal.Approval{Kind: removal.KindRevoked, Revoked: a.revoked, Purge: true, At: time.Now().UTC()}
 	if err := removal.WriteApproval(a.Store.Dir, approval); err != nil {
 		return fmt.Errorf("store the revoked message: %w", err)

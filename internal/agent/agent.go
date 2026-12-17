@@ -214,6 +214,7 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "response loop", panicRestartDelay, a.responseLoop)
 	go logging.Supervise(ctx, "isolation loop", panicRestartDelay, a.isolationLoop)
 	go logging.Supervise(ctx, "removal loop", panicRestartDelay, a.removalLoop)
+	go logging.Supervise(ctx, "protection loop", panicRestartDelay, a.protectionLoop)
 	err = a.connectLoop(ctx)
 	if ctx.Err() != nil {
 		// Also when no connection was open to say it (the event is delivered at the next start).

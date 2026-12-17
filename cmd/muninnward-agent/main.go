@@ -64,7 +64,10 @@ Usage:
       code for it in MuninnWard ("Remove agent") and give it here (or in MUNINNWARD_REMOVAL_CODE, or when
       asked). Running this is reported to the platform as a critical event, with or without a code.
       --purge also deletes the key, the identity and everything else the agent stored.
-` + response.CLIUsage + `  muninnward-agent version
+` + response.CLIUsage + `  muninnward-agent guard
+      One pass of the guard that keeps the service running (the operating system starts it every few
+      seconds; there is no reason to run it by hand).
+  muninnward-agent version
 `
 
 func main() {
@@ -126,6 +129,8 @@ func main() {
 		err = uninstall(ctx, plat, store, args)
 	case "self-remove":
 		err = selfRemove(plat, store)
+	case "guard":
+		err = runGuard(plat, store)
 	case "actions":
 		err = actions(plat, store, args)
 	case "isolation":
