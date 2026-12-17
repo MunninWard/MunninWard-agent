@@ -9,6 +9,9 @@ import (
 // UnitPath is where the systemd unit is installed.
 const UnitPath = "/etc/systemd/system/muninnward-agent.service"
 
+// UnitDir is where the agent's and the guard's unit files are.
+const UnitDir = "/etc/systemd/system"
+
 // SystemdUnit renders the service definition: starts at boot after the network is up, runs
 // without a logged-in user, restarts after crashes, and may write only to its state directory.
 // It runs as root because system logs and some metrics need it.
@@ -33,7 +36,9 @@ func SystemdUnit(binary, stateDir string) string {
 		"PrivateTmp=yes",
 		// The binary's own directory too: updates replace the binary (the installer puts it in a
 		// directory of its own, /usr/local/lib/muninnward-agent).
-		fmt.Sprintf("ReadWritePaths=%s %s", quoteSystemd(stateDir), quoteSystemd(filepath.Dir(binary))),
+		// The unit directory too: the agent puts its lock and the guard's unit files back when somebody
+		// lifted or removed them (see lock.go). Without it ProtectSystem=strict makes /etc read-only to the agent.
+		fmt.Sprintf("ReadWritePaths=%s %s %s", quoteSystemd(stateDir), quoteSystemd(filepath.Dir(binary)), UnitDir),
 		"StateDirectoryMode=0700",
 		"UMask=0077",
 		"",

@@ -27,6 +27,32 @@ func runGuard(plat platform.Platform, store identity.Store) error {
 		if outcome.Alarm {
 			logging.LogError(fmt.Errorf("guard: the agent was %s after a stop nobody approved", outcome.Action))
 		}
+		relock(plat, guarded.Keeper(), outcome)
 		return nil
 	})
+}
+
+// relock puts the lock on the service back when somebody lifted it. The guard runs outside the agent's
+// sandbox, so it can write where the agent cannot (the agent does the same where it is allowed to). An
+// approved removal, or a machine without an identity, is "skipped" and keeps no lock.
+func relock(plat platform.Platform, keeper guard.Keeper, outcome guard.Outcome) {
+	if err := logging.Catch("guard lock", func() error {
+		lockable, ok := plat.(platform.Lockable)
+		if !ok || outcome.Action == "skipped" {
+			return nil
+		}
+		if state, err := keeper.State(); err != nil || !state.Present {
+			return nil
+		}
+		locked, err := lockable.Locked()
+		if err != nil || locked {
+			return nil
+		}
+		if err := lockable.Lock(); err != nil && !errors.Is(err, platform.ErrNotSupported) {
+			return fmt.Errorf("put the lock back: %w", err)
+		}
+		return nil
+	}); err != nil {
+		logging.LogError(err)
+	}
 }

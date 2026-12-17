@@ -69,7 +69,7 @@ func TestSystemdUnit(t *testing.T) {
 		"ExecStart=/usr/local/bin/muninnward-agent run",
 		"Restart=always",
 		"WantedBy=multi-user.target",
-		"ReadWritePaths=/var/lib/muninnward-agent",
+		"ReadWritePaths=/var/lib/muninnward-agent /usr/local/bin /etc/systemd/system",
 		"After=network-online.target",
 	} {
 		if !strings.Contains(unit, want) {
