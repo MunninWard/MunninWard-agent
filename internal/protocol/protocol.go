@@ -85,7 +85,40 @@ const (
 	// FeatureResponse: the platform may order actions on the machine (action.order, answered with
 	// action.result) and the heartbeat says which ones the machine allows (heartbeat.actions).
 	FeatureResponse = "response"
+	// FeatureRemoval: the platform verifies a removal code typed on the machine (removal.verify,
+	// answered with a signed remove_agent order or removal.denied) and signs the revoked message.
+	FeatureRemoval = "removal"
 )
+
+// Revoked is the platform telling the agent it was revoked or deleted. It is signed with the pinned
+// key, so that nobody who can reach the connection can make an agent remove itself.
+type Revoked struct {
+	IssuedAt  int64  `json:"issuedAt"`  // Unix milliseconds
+	ExpiresAt int64  `json:"expiresAt"` // Unix milliseconds
+	Signature string `json:"signature"`
+}
+
+// RevokedSignaturePayload is the text the platform signs for a revoked message. It names the agent
+// and its current public key, so the message is no use against the same agent id installed again
+// with another key.
+func RevokedSignaturePayload(agentID, publicKey string, issuedAt, expiresAt int64) string {
+	return fmt.Sprintf("muninnward-agent-revoked:v%d:%s:%s:%d:%d", Version, agentID, publicKey, issuedAt, expiresAt)
+}
+
+// RemovalVerify asks the platform whether a removal code typed on the machine is good (feature
+// "removal"). The answer is a remove_agent action.order for RequestID, or removal.denied.
+type RemovalVerify struct {
+	RequestID string `json:"requestId"`
+	Code      string `json:"code"`
+	Purge     bool   `json:"purge"`
+}
+
+// RemovalDenied says the code was refused. Code is one of invalid, expired, locked or unsupported.
+type RemovalDenied struct {
+	RequestID    string `json:"requestId"`
+	Code         string `json:"code"`
+	AttemptsLeft int    `json:"attemptsLeft"`
+}
 
 // ActionOrder is an action the platform asks the agent to carry out (gateway feature "response").
 // Params stays raw: the signature covers its canonical form, computed from exactly what was

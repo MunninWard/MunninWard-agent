@@ -9,6 +9,7 @@ import (
 
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
@@ -34,6 +35,9 @@ func (a *Agent) stopReason(ctx context.Context) string {
 	case errors.Is(cause, platform.ErrSystemShutdown):
 		return StopShutdown
 	}
+	if removal.StopExpected(a.Store.Dir, time.Now()) {
+		return StopRemoval
+	}
 	if reporter, ok := a.Platform.(platform.ShutdownReporter); ok && reporter.ShuttingDown() {
 		return StopShutdown
 	}
@@ -53,6 +57,8 @@ func (a *Agent) recordStop(ctx context.Context) {
 		severity, message = "warning", "The monitoring agent was stopped"
 	case StopShutdown:
 		message = "The monitoring agent stops because the machine is shutting down"
+	case StopRemoval:
+		message = "The monitoring agent stops because it is being removed with the platform's approval"
 	}
 	a.agentEvent("agent.stopping", severity, message, map[string]any{"reason": reason})
 }

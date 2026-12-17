@@ -59,8 +59,11 @@ Usage:
       Run in the foreground (what the service runs).
   muninnward-agent status
       Show the identity and a current measurement.
-  muninnward-agent uninstall [--purge]
-      Remove the service (--purge also deletes the key, the identity and everything else the agent stored).
+  muninnward-agent uninstall [--purge] [--code CODE]
+      Remove the agent. An enrolled agent is only removed with the platform's approval: create a removal
+      code for it in MuninnWard ("Remove agent") and give it here (or in MUNINNWARD_REMOVAL_CODE, or when
+      asked). Running this is reported to the platform as a critical event, with or without a code.
+      --purge also deletes the key, the identity and everything else the agent stored.
 ` + response.CLIUsage + `  muninnward-agent version
 `
 
@@ -105,7 +108,7 @@ func main() {
 			}
 			return (&agent.Agent{
 				Store: store, Platform: plat, Logger: agentLogger, Version: version,
-				ReleaseKey: releaseKey, Binary: binary, Update: updateState,
+				ReleaseKey: releaseKey, Binary: binary, Update: updateState, SelfRemove: startSelfRemoval,
 			}).Run(ctx)
 		}
 		// Windows starts services through the service control manager.
@@ -120,7 +123,9 @@ func main() {
 	case "status":
 		err = status(ctx, plat, store)
 	case "uninstall":
-		err = uninstall(plat, store, args)
+		err = uninstall(ctx, plat, store, args)
+	case "self-remove":
+		err = selfRemove(plat, store)
 	case "actions":
 		err = actions(plat, store, args)
 	case "isolation":
@@ -378,29 +383,6 @@ func status(ctx context.Context, plat platform.Platform, store identity.Store) e
 		return fmt.Errorf("encode status: %w", err)
 	}
 	fmt.Println(string(encoded))
-	return nil
-}
-
-func uninstall(plat platform.Platform, store identity.Store, args []string) error {
-	flags := flag.NewFlagSet("uninstall", flag.ContinueOnError)
-	purge := flags.Bool("purge", false, "also delete the key and identity")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if err := plat.UninstallService(); err != nil && !errors.Is(err, platform.ErrNotSupported) {
-		return fmt.Errorf("uninstall service: %w", err)
-	}
-	if *purge {
-		// The list of blocked addresses goes with the data, so the blocks go first.
-		if capable, ok := plat.(platform.ResponseCapable); ok {
-			if err := response.LiftAllBlocks(context.Background(), store.Dir, capable.Responder()); err != nil {
-				fmt.Fprintln(os.Stderr, "WARNING: "+err.Error()+"; check the firewall on this machine.")
-			}
-		}
-		if err := store.Purge(); err != nil {
-			return fmt.Errorf("remove the agent's data: %w", err)
-		}
-	}
 	return nil
 }
 

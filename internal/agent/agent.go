@@ -25,6 +25,8 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
+	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/internal/thresholds"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
@@ -59,6 +61,9 @@ type Agent struct {
 	Binary string
 	// Update is what update.Startup found: a new version to confirm, or an outcome to report.
 	Update update.State
+	// SelfRemove starts the removal of the agent from the machine after the platform revoked it
+	// (it runs outside this process, which the removal stops). nil: only the identity is removed.
+	SelfRemove func() error
 
 	key ed25519.PrivateKey
 	// nextKey is a rotated key the platform may already have switched to (crash during rotation).
@@ -119,6 +124,12 @@ type Agent struct {
 	updateSettled bool
 	// restart ends Run with update.ErrRestart (the new binary or a rollback is in place).
 	restart context.CancelCauseFunc
+
+	// removalRequests carries what the command line asked for to the connection; pendingRemoval
+	// is the request the platform is checking; revoked is a verified revoked message.
+	removalRequests chan removal.Request
+	pendingRemoval  *removal.Request
+	revoked         *protocol.Revoked
 }
 
 // Run waits for an identity if the agent is not enrolled yet (so `pair` or `install` can run
@@ -130,6 +141,7 @@ func (a *Agent) Run(parent context.Context) error {
 	defer restart(nil)
 	a.restart = restart
 	a.updateDone = make(chan updateResult, 1)
+	a.removalRequests = make(chan removal.Request, 4)
 	a.started = time.Now()
 	a.evaluator = thresholds.NewEvaluator()
 	a.hostname, _ = os.Hostname()
@@ -201,6 +213,7 @@ func (a *Agent) Run(parent context.Context) error {
 	go logging.Supervise(ctx, "integrity loop", panicRestartDelay, a.integrityLoop)
 	go logging.Supervise(ctx, "response loop", panicRestartDelay, a.responseLoop)
 	go logging.Supervise(ctx, "isolation loop", panicRestartDelay, a.isolationLoop)
+	go logging.Supervise(ctx, "removal loop", panicRestartDelay, a.removalLoop)
 	err = a.connectLoop(ctx)
 	if ctx.Err() != nil {
 		// Also when no connection was open to say it (the event is delivered at the next start).
@@ -210,9 +223,8 @@ func (a *Agent) Run(parent context.Context) error {
 		return cause
 	}
 	if errors.Is(err, ErrRevoked) {
-		a.Logger.Error("access revoked by the platform; removing identity. Re-install or pair to continue.")
-		if removeErr := a.Store.Remove(); removeErr != nil {
-			return fmt.Errorf("%w; removing the identity failed: %w", err, removeErr)
+		if removeErr := a.selfRemove(ctx); removeErr != nil {
+			return fmt.Errorf("%w; removing the agent failed: %w", err, removeErr)
 		}
 	}
 	return err
@@ -302,6 +314,10 @@ func (a *Agent) connectLoop(ctx context.Context) error {
 		}
 		if errors.Is(err, ErrRevoked) {
 			return err
+		}
+		if errors.Is(err, ErrForbidden) {
+			// Not signed: the agent stays and tries again at the longest interval.
+			backoff = maxBackoff
 		}
 		if errors.Is(err, update.ErrRestart) {
 			a.restart(err)

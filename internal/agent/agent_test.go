@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -181,26 +180,6 @@ func TestAgentAuthenticatesAppliesSignedConfigAndSendsHeartbeats(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("run returned %v", err)
-	}
-}
-
-func TestAgentStopsAndForgetsItsIdentityWhenRevoked(t *testing.T) {
-	gateway := &fakeGateway{afterAuth: func(ctx context.Context, conn *websocket.Conn) {
-		time.Sleep(100 * time.Millisecond)
-		envelope, _ := protocol.NewEnvelope("revoked", "", map[string]any{})
-		data, _ := json.Marshal(envelope)
-		_ = conn.Write(ctx, websocket.MessageText, data)
-		_ = conn.Close(protocol.CloseForbidden, "revoked")
-	}}
-	a, store := setup(t, gateway)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	err := a.Run(ctx)
-	if !errors.Is(err, ErrRevoked) {
-		t.Fatalf("expected ErrRevoked, got %v", err)
-	}
-	if _, _, err := store.Load(); !errors.Is(err, identity.ErrNotEnrolled) {
-		t.Fatalf("identity still present: %v", err)
 	}
 }
 

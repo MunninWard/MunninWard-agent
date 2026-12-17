@@ -13,6 +13,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
@@ -117,6 +118,10 @@ func (a *Agent) handleOrder(ctx context.Context, conn *websocket.Conn, frame pro
 	var order protocol.ActionOrder
 	if err := json.Unmarshal(frame.Payload, &order); err != nil {
 		a.Logger.Warn("invalid action.order frame", "err", err)
+		return
+	}
+	if order.Action == removal.ActionRemove {
+		a.handleRemovalOrder(ctx, conn, order)
 		return
 	}
 	if a.orders.Add(1) > maxOrdersInFlight {

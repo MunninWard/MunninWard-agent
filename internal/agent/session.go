@@ -65,10 +65,11 @@ func read(ctx context.Context, conn *websocket.Conn) (protocol.Envelope, error) 
 	return envelope, nil
 }
 
-// closeError maps the gateway's "revoked" close code; other closes just reconnect.
+// closeError maps the gateway's "forbidden" close code. The close alone is not proof that the agent
+// is revoked (only a signed revoked message is), so the agent reports it and tries again.
 func closeError(err error) error {
 	if websocket.CloseStatus(err) == protocol.CloseForbidden {
-		return ErrRevoked
+		return fmt.Errorf("%w: %w", ErrForbidden, err)
 	}
 	return err
 }
@@ -138,7 +139,7 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 		return false, closeError(err)
 	}
 	if reply.Type == "revoked" {
-		return false, ErrRevoked
+		return false, a.checkRevoked(reply.Payload)
 	}
 	if reply.Type != "auth.ok" {
 		return false, fmt.Errorf("handshake: unexpected %q", reply.Type)
@@ -201,6 +202,7 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	persistenceSupported := slices.Contains(ok.Features, protocol.FeaturePersistence)
 	exposureSupported := slices.Contains(ok.Features, protocol.FeatureExposure)
 	postureSupported := slices.Contains(ok.Features, protocol.FeaturePosture)
+	removalSupported := slices.Contains(ok.Features, protocol.FeatureRemoval)
 
 	sendHeartbeat := func() error {
 		_, applied := a.Config()
@@ -291,7 +293,25 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			_ = conn.Close(websocket.StatusNormalClosure, "agent stopping")
 			return true, ctx.Err()
 		case err := <-readErr:
+			// A revoked message is followed by the close: the message is the proof, so look for it.
+			if websocket.CloseStatus(err) == protocol.CloseForbidden {
+				for {
+					select {
+					case frame := <-frames:
+						if frame.Type == "revoked" {
+							return true, a.checkRevoked(frame.Payload)
+						}
+						continue
+					default:
+					}
+					break
+				}
+			}
 			return true, closeError(err)
+		case request := <-a.removalRequests:
+			if err := a.sendRemoval(ctx, conn, request, removalSupported, flushBuffer); err != nil {
+				return true, err
+			}
 		case <-reconnect:
 			return true, errors.New("the network adapters changed")
 		case <-heartbeat.C:
@@ -474,7 +494,9 @@ func (a *Agent) handle(ctx context.Context, conn *websocket.Conn, frame protocol
 	case "action.order":
 		a.handleOrder(ctx, conn, frame)
 	case "revoked":
-		return ErrRevoked
+		return a.checkRevoked(frame.Payload)
+	case "removal.denied":
+		a.handleRemovalDenied(frame)
 	}
 	return nil
 }
