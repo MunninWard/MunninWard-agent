@@ -22,7 +22,7 @@ SHA256_ARM64='__SHA256_LINUX_ARM64__'
 BASE_URL="${MUNINNWARD_RELEASE_URL:-https://github.com/MunninWard/MunninWard-agent/releases/download/agent-v$VERSION}"
 BASE_URL="${BASE_URL%/}"
 # The binary lives in a directory of its own (the service may write there to update itself);
-# /usr/local/bin/muninnward-agent links to it. The same layout as the get-agent image.
+# /usr/local/bin/muninnward-agent links to it.
 TARGET_DIR=/usr/local/lib/muninnward-agent
 TARGET="$TARGET_DIR/muninnward-agent"
 LINK=/usr/local/bin/muninnward-agent

@@ -23,7 +23,7 @@ the MuninnWard agent protocol docs.
 | `linux/` | `/proc`/`/sys` metrics (read locally for thresholds, never sent), journald, syslog and file sources, systemd service |
 | `windows/` | Windows service (SCM, restart on failure), ACL on the state directory, Event Log channels with bookmarks |
 | `mac/` | launchd daemon, unified logging (`log stream`, with the gap filled by `log show` after a restart) |
-| `installer/` | `install-linux.sh` (Linux), `install.ps1` (Windows), `install.sh` (macOS) and the `get-agent` image |
+| `installer/` | `install-linux.sh` (Linux), `install.ps1` (Windows) and `install.sh` (macOS). The agent always runs as a native service, never in a container |
 
 To add an OS, create a package that implements `platform.Platform` and select it in
 `cmd/muninnward-agent/platform_<os>.go`.
@@ -37,8 +37,7 @@ the MuninnWard agent protocol docs.
 - **New agent (Create agent in a project):**
   - Linux (systemd, from 0.5.1): `curl -fsSL <release>/install-linux.sh | sudo MUNINNWARD_INSTALL_TOKEN=… sh -s -- --org … --agent-id … --gateway …`
     (as root on a machine without sudo, such as Proxmox, leave out `sudo`). The script checks the
-    SHA-256 of the download. Without curl on the host, the `get-agent` image does the same:
-    `sudo MUNINNWARD_INSTALL_TOKEN=… docker run … ghcr.io/munninward/get-agent:<version> install …`
+    SHA-256 of the download.
   - Windows: in an elevated PowerShell, `$env:MUNINNWARD_INSTALL_TOKEN='…'; & ([scriptblock]::Create((irm <release>/install.ps1))) -Org … -AgentId … -Gateway …`
   - macOS: `curl -fsSL <release>/install.sh | sudo MUNINNWARD_INSTALL_TOKEN=… sh -s -- --org … --agent-id … --gateway …`
 
@@ -167,7 +166,7 @@ decision to do so.
 1. Raise `VERSION` (for example `0.5.1`), and `BUNDLED_AGENT_VERSION` in the MuninnWard backend
    (`apps/backend/src/modules/host-agents/releases.ts`) to match.
 2. Merge, then push the tag `agent-v0.5.1`. The `Agent release` workflow (`.github/workflows/release.yml`)
-   builds, signs and publishes the GitHub release and `ghcr.io/munninward/get-agent:<version>`.
+   builds, signs and publishes the GitHub release.
 3. Deploy the backend. Its install commands and **Update** button then offer the new version.
 
 One-time setup: create the release key with `go run ./cmd/release-manifest -keygen`. Store the
