@@ -25,11 +25,24 @@ func (p *Platform) InstallService(binary string) error {
 	if err := os.MkdirAll(LogDir, 0o755); err != nil {
 		return fmt.Errorf("create log directory: %w", err)
 	}
-	if err := os.WriteFile(PlistPath, []byte(LaunchdPlist(binary, p.stateDir)), 0o644); err != nil {
+	split := p.Split()
+	plist := LaunchdPlist(binary, p.stateDir)
+	if split {
+		if err := p.installRelay(binary); err != nil {
+			return fmt.Errorf("install the relay: %w", err)
+		}
+		id, err := p.relayID()
+		if err != nil {
+			return err
+		}
+		plist = SplitCorePlist(binary, p.stateDir, p.profilePath(), id, id)
+	}
+	if err := os.WriteFile(PlistPath, []byte(plist), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", PlistPath, err)
 	}
 	// Reinstall: unload the old definition first (fails harmlessly when it is not loaded).
 	_ = exec.Command("launchctl", "bootout", "system/"+Label).Run()
+	_ = exec.Command("launchctl", "bootout", "system/"+RelayLabel).Run()
 	for _, args := range [][]string{
 		{"bootstrap", "system", PlistPath},
 		{"enable", "system/" + Label},
@@ -37,6 +50,11 @@ func (p *Platform) InstallService(binary string) error {
 	} {
 		if out, err := exec.Command("launchctl", args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("launchctl %v: %w: %s", args, err, out)
+		}
+	}
+	if split {
+		if err := p.StartRelay(); err != nil {
+			return fmt.Errorf("start the relay: %w", err)
 		}
 	}
 	// The guard starts the agent again if somebody stops it; without it the agent would be easy to switch off.
@@ -56,6 +74,10 @@ func (p *Platform) UninstallService() error {
 	}
 	// The guard goes first, or it would start the agent again.
 	if err := (keeper{p: p}).RemoveGuard(); err != nil {
+		return err
+	}
+	// The relay first: it has nothing to do without the core.
+	if err := p.uninstallRelay(); err != nil {
 		return err
 	}
 	_ = exec.Command("launchctl", "bootout", "system/"+Label).Run()

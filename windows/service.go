@@ -64,6 +64,16 @@ func (p *Platform) InstallService(binary string) error {
 	}
 	defer m.Disconnect()
 
+	split := p.Split()
+	coreArgs := []string{"run"}
+	if split {
+		coreArgs = coreCommandArgs()
+		// The relay depends on the core: it is stopped and removed first.
+		if relay, err := m.OpenService(RelayServiceName); err == nil {
+			stopService(relay)
+			relay.Close()
+		}
+	}
 	service, err := m.OpenService(platform.ServiceName)
 	if err == nil {
 		stopService(service)
@@ -72,7 +82,7 @@ func (p *Platform) InstallService(binary string) error {
 			service.Close()
 			return fmt.Errorf("read the service configuration: %w", err)
 		}
-		cfg.BinaryPathName = fmt.Sprintf(`"%s" run`, binary)
+		cfg.BinaryPathName = windows.ComposeCommandLine(append([]string{binary}, coreArgs...))
 		cfg.StartType, cfg.DelayedAutoStart = mgr.StartAutomatic, true
 		cfg.DisplayName, cfg.Description = displayName, description
 		if err := service.UpdateConfig(cfg); err != nil {
@@ -86,7 +96,7 @@ func (p *Platform) InstallService(binary string) error {
 			StartType:        mgr.StartAutomatic,
 			DelayedAutoStart: true,
 			ErrorControl:     mgr.ErrorNormal,
-		}, "run")
+		}, coreArgs...)
 		if err != nil {
 			return fmt.Errorf("create the service: %w", err)
 		}
@@ -105,8 +115,20 @@ func (p *Platform) InstallService(binary string) error {
 	if err := service.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return fmt.Errorf("set service recovery on failure exits: %w", err)
 	}
+	if split {
+		// The relay's service and the core's firewall rule exist before the core starts: it needs them to work.
+		if err := p.installRelay(m, binary); err != nil {
+			return fmt.Errorf("install the relay: %w", err)
+		}
+	}
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("start the service: %w", err)
+	}
+	if split {
+		// Started with the core (it depends on it), and started here in case the service manager waits for its delayed start.
+		if err := (keeper{p: p}).startService(RelayServiceName); err != nil {
+			return fmt.Errorf("start the relay: %w", err)
+		}
 	}
 	// The guard starts the agent again if somebody stops it; without it the agent would be easy to switch off.
 	if err := (keeper{p: p}).InstallGuard(binary); err != nil {
@@ -151,6 +173,10 @@ func (p *Platform) UninstallService() error {
 		return nil // not installed
 	}
 	defer service.Close()
+	// The relay first: it depends on the core.
+	if err := p.uninstallRelay(m); err != nil {
+		return err
+	}
 	stopService(service)
 	if err := service.Delete(); err != nil {
 		return fmt.Errorf("delete the service: %w", err)

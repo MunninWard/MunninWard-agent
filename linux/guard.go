@@ -64,6 +64,10 @@ func (p *Platform) Keeper() guard.Keeper { return keeper{p: p} }
 
 type keeper struct{ p *Platform }
 
+// RelayState and StartRelay make the keeper a guard.RelayKeeper: the guard keeps the relay of a split agent running too.
+func (k keeper) RelayState() (guard.ServiceState, error) { return k.p.RelayState() }
+func (k keeper) StartRelay() error                       { return k.p.StartRelay() }
+
 // parseServiceState reads `systemctl show --property=LoadState,ActiveState,UnitFileState`.
 func parseServiceState(output string) guard.ServiceState {
 	values := map[string]string{}

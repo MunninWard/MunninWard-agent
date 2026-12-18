@@ -21,6 +21,8 @@ import (
 type Platform struct {
 	collector *metrics.PortableCollector
 	stateDir  string
+	// wantSplit: the next installation is the split agent (see relay.go).
+	wantSplit bool
 }
 
 func New() *Platform {

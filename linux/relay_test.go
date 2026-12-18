@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"github.com/MunninWard/MunninWard-agent/internal/guard"
 	"strings"
 	"testing"
 )
@@ -85,5 +86,12 @@ func TestLockingTheRelayLooksLikeLockingTheCore(t *testing.T) {
 	locked := withRefuseStop(SystemdRelayUnit("/usr/local/bin/muninnward-agent"))
 	if !strings.Contains(locked, RefuseStopLine+"\n") || withoutRefuseStop(locked) != SystemdRelayUnit("/usr/local/bin/muninnward-agent") {
 		t.Fatal("the relay's unit cannot be locked and unlocked")
+	}
+}
+
+func TestTheGuardsKeeperKeepsTheRelayToo(t *testing.T) {
+	var keeper guard.Keeper = New().Keeper()
+	if _, ok := keeper.(guard.RelayKeeper); !ok {
+		t.Fatal("the guard cannot keep the relay running: the keeper has no relay methods")
 	}
 }

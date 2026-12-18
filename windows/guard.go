@@ -23,13 +23,20 @@ func (p *Platform) Keeper() guard.Keeper { return keeper{p: p} }
 
 type keeper struct{ p *Platform }
 
-func (k keeper) State() (guard.ServiceState, error) {
+func (k keeper) State() (guard.ServiceState, error) { return k.stateOf(platform.ServiceName) }
+
+// RelayState and StartRelay make the keeper a guard.RelayKeeper: the guard keeps the relay of a split agent running too.
+func (k keeper) RelayState() (guard.ServiceState, error) { return k.p.RelayState() }
+func (k keeper) StartRelay() error                       { return k.p.StartRelay() }
+
+// stateOf reads the state of one of the agent's services (the core, or the relay of a split agent).
+func (k keeper) stateOf(name string) (guard.ServiceState, error) {
 	m, err := mgr.Connect()
 	if err != nil {
 		return guard.ServiceState{}, fmt.Errorf("open the service manager: %w", err)
 	}
 	defer m.Disconnect()
-	service, err := m.OpenService(platform.ServiceName)
+	service, err := m.OpenService(name)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 			return guard.ServiceState{}, nil
@@ -49,13 +56,16 @@ func (k keeper) State() (guard.ServiceState, error) {
 	return guard.ServiceState{Present: true, Running: running, Enabled: cfg.StartType != mgr.StartDisabled}, nil
 }
 
-func (k keeper) Start() error {
+func (k keeper) Start() error { return k.startService(platform.ServiceName) }
+
+// startService enables and starts one of the agent's services.
+func (k keeper) startService(name string) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("open the service manager: %w", err)
 	}
 	defer m.Disconnect()
-	service, err := m.OpenService(platform.ServiceName)
+	service, err := m.OpenService(name)
 	if err != nil {
 		return fmt.Errorf("open the service: %w", err)
 	}

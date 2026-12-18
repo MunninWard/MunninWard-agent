@@ -12,6 +12,17 @@ import (
 )
 
 func setServiceSDDL(sddl string) error {
+	if err := setSDDLOf(platform.ServiceName, sddl); err != nil {
+		return err
+	}
+	// The relay of a split agent is locked with it (it is as much the agent's connection as the core is).
+	if err := setSDDLOf(RelayServiceName, sddl); err != nil && !isNoSuchService(err) {
+		return err
+	}
+	return nil
+}
+
+func setSDDLOf(name, sddl string) error {
 	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return fmt.Errorf("parse the service descriptor: %w", err)
@@ -20,7 +31,7 @@ func setServiceSDDL(sddl string) error {
 	if err != nil {
 		return fmt.Errorf("read the service descriptor: %w", err)
 	}
-	err = windows.SetNamedSecurityInfo(platform.ServiceName, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+	err = windows.SetNamedSecurityInfo(name, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 	if err != nil {
 		return fmt.Errorf("set the service descriptor: %w", err)
 	}
@@ -50,7 +61,20 @@ func (p *Platform) Locked() (bool, error) {
 		}
 		return false, fmt.Errorf("read the service descriptor: %w", err)
 	}
-	return sddlLocked(descriptor.String()), nil
+	if !sddlLocked(descriptor.String()) {
+		return false, nil
+	}
+	if p.Split() {
+		relay, err := windows.GetNamedSecurityInfo(RelayServiceName, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			if isNoSuchService(err) {
+				return false, nil
+			}
+			return false, fmt.Errorf("read the relay's service descriptor: %w", err)
+		}
+		return sddlLocked(relay.String()), nil
+	}
+	return true, nil
 }
 
 // isNoSuchService says the service is not installed.

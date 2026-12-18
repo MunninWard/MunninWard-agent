@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/user"
 	"strconv"
 
 	"github.com/MunninWard/MunninWard-agent/internal/ipc"
@@ -22,6 +21,7 @@ type runOptions struct {
 	role     string
 	socket   string
 	relayUID int
+	relayGID int
 	// relayUser names the relay's account; the core looks it up (its user and group) when it starts.
 	relayUser string
 	coreUID   int
@@ -33,6 +33,7 @@ func parseRunOptions(args []string) (runOptions, error) {
 	flags.StringVar(&opts.role, "role", "", "core or relay (default: the whole agent)")
 	flags.StringVar(&opts.socket, "socket", defaultSocketPath, "the local socket between the core and the relay")
 	flags.IntVar(&opts.relayUID, "relay-uid", -1, "the user the relay runs as (core only)")
+	flags.IntVar(&opts.relayGID, "relay-gid", -1, "the group the relay runs as (core only, with --relay-uid)")
 	flags.StringVar(&opts.relayUser, "relay-user", "", "the account the relay runs as (core only)")
 	flags.IntVar(&opts.coreUID, "core-uid", 0, "the user the core runs as (relay only)")
 	if err := flags.Parse(args); err != nil {
@@ -58,28 +59,11 @@ func parseRunOptions(args []string) (runOptions, error) {
 
 // startCoreServer opens the core's socket and starts accepting the relay. Only the relay's user may connect.
 func startCoreServer(ctx context.Context, opts runOptions, version string) (*relay.Server, error) {
-	relayUID, relayGID := opts.relayUID, -1
-	if opts.relayUser != "" {
-		account, err := user.Lookup(opts.relayUser)
-		if err != nil {
-			return nil, fmt.Errorf("find the relay's account: %w", err)
-		}
-		if relayUID, err = strconv.Atoi(account.Uid); err != nil {
-			return nil, fmt.Errorf("the uid of the relay's account: %w", err)
-		}
-		if relayGID, err = strconv.Atoi(account.Gid); err != nil {
-			return nil, fmt.Errorf("the gid of the relay's account: %w", err)
-		}
-		if relayUID == 0 {
-			// Never root: a relay that is root is a relay with every right.
-			return nil, errors.New("the relay's account is root")
-		}
+	listenOptions, err := coreListenOptions(opts)
+	if err != nil {
+		return nil, err
 	}
-	listener, err := ipc.Listen(opts.socket, ipc.ListenOptions{
-		// The socket and its directory belong to the core and to the relay's group (the relay has no other way in).
-		UID: 0, GID: relayGID, Mode: 0o660,
-		Allow: func(peer ipc.Peer) bool { return peer.UID == relayUID },
-	})
+	listener, err := ipc.Listen(opts.socket, listenOptions)
 	if err != nil {
 		return nil, fmt.Errorf("open the core's socket: %w", err)
 	}

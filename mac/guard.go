@@ -17,6 +17,10 @@ func (p *Platform) Keeper() guard.Keeper { return keeper{p: p} }
 
 type keeper struct{ p *Platform }
 
+// RelayState and StartRelay make the keeper a guard.RelayKeeper: the guard keeps the relay of a split agent running too.
+func (k keeper) RelayState() (guard.ServiceState, error) { return k.p.RelayState() }
+func (k keeper) StartRelay() error                       { return k.p.StartRelay() }
+
 func launchctl(args ...string) (string, error) {
 	out, err := exec.Command("launchctl", args...).CombinedOutput()
 	return string(out), err

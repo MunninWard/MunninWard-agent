@@ -54,6 +54,11 @@ type ServiceRunner interface {
 	RunAsService(run func(ctx context.Context, logs io.Writer) error) (bool, error)
 }
 
+// RelayRunner is implemented where the relay of the split agent is a service of its own (Windows).
+type RelayRunner interface {
+	RunRelayAsService(run func(ctx context.Context, logs io.Writer) error) (bool, error)
+}
+
 // StateSecurer restricts the state directory before the key is written to it (Windows ACLs;
 // Unix uses file modes).
 type StateSecurer interface {

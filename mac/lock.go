@@ -6,13 +6,31 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/unix"
 )
 
 // lockedFiles are the files the lock covers: the agent's launchd job and the guard's.
-func lockedFiles() []string { return []string{PlistPath, GuardPlistPath} }
+func lockedFiles() []string {
+	files := []string{PlistPath, GuardPlistPath}
+	// The relay's daemon and the core's sandbox of a split agent are as much the agent's as the core's job is.
+	for _, extra := range []string{RelayPlistPath, filepath.Join(stateDirOf(), CoreProfileName)} {
+		if _, err := os.Stat(extra); err == nil {
+			files = append(files, extra)
+		}
+	}
+	return files
+}
+
+// stateDirOf is the state directory (the lock has no platform in its hand).
+func stateDirOf() string {
+	if dir := os.Getenv("MUNINNWARD_STATE_DIR"); dir != "" {
+		return dir
+	}
+	return DefaultStateDir
+}
 
 // setImmutable sets or clears the user immutable flag of a file (what `chflags uchg` does). The
 // flag keeps the file from being changed or removed until it is cleared; root can clear it.

@@ -106,6 +106,17 @@ func main() {
 			break
 		}
 		if opts.role == "relay" {
+			// On Windows the service manager starts the relay too.
+			if runner, ok := plat.(platform.RelayRunner); ok {
+				handled, serviceErr := runner.RunRelayAsService(func(ctx context.Context, output io.Writer) error {
+					logging.SetOutput(output)
+					return runRelay(ctx, opts)
+				})
+				if handled {
+					err = serviceErr
+					break
+				}
+			}
 			err = runRelay(ctx, opts)
 			break
 		}

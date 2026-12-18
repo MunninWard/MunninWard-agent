@@ -24,6 +24,8 @@ type Platform struct {
 	// customStateDir: MUNINNWARD_STATE_DIR was set (development); its ACL is left alone.
 	customStateDir bool
 	stateDir       string
+	// wantSplit: the next installation is the split agent (see relay.go).
+	wantSplit bool
 }
 
 func New() *Platform {
