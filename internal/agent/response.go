@@ -137,7 +137,7 @@ func (a *Agent) handleOrder(ctx context.Context, conn transport.Conn, frame prot
 	go func() {
 		defer a.orders.Add(-1)
 		defer logging.Recover("order")
-		result := protocol.ActionResult{ID: order.ID, State: response.StateFailed, Code: response.CodeInternalError}
+		var result protocol.ActionResult
 		if a.responder != nil {
 			result = a.responder.Handle(context.WithoutCancel(ctx), order)
 		} else {

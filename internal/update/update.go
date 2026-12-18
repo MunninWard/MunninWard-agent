@@ -181,7 +181,12 @@ func (in Installer) Install(ctx context.Context, version, baseURL, manifest, sig
 }
 
 func (in Installer) download(ctx context.Context, source, target string, file release.File) error {
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	// A file left from an earlier attempt (or put there by someone) is removed, and the new one must not exist:
+	// the download is never written through a link into another file.
+	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the old download file: %w", err)
+	}
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
 	if err != nil {
 		return fmt.Errorf("create the download file: %w", err)
 	}

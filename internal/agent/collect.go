@@ -106,6 +106,8 @@ func (a *Agent) runSource(ctx context.Context, spec config.LogSource, minSeverit
 			fmt.Sprintf("Log source %s cannot be used: %v", spec.Type, err), map[string]any{"type": spec.Type})
 		return
 	}
+	// A file source never follows the agent's own state directory (its key).
+	logs.ProtectDir(a.Store.Dir)
 	// The source reads from the lowest severity any rule accepts; the filter decides per line.
 	source, err := a.Platform.LogSource(spec, filter.Floor(), a.logState)
 	if err != nil {

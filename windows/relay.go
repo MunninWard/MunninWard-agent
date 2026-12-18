@@ -53,11 +53,11 @@ func (p *Platform) StartRelay() error { return keeper{p: p}.startService(RelaySe
 // installSplit makes the split agent: the core's firewall rule, the relay's service and directory. The core's own
 // service has been made by InstallService with the core's arguments.
 func (p *Platform) installRelay(m *mgr.Mgr, binary string) error {
-	if out, err := exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+FirewallRuleName).CombinedOutput(); err != nil {
+	if out, err := exec.Command(systemExe("netsh"), "advfirewall", "firewall", "delete", "rule", "name="+FirewallRuleName).CombinedOutput(); err != nil {
 		// Nothing to delete is no failure: netsh says so with an error.
 		_ = out
 	}
-	if out, err := exec.Command("netsh", firewallArgs(platform.ServiceName)...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(systemExe("netsh"), firewallArgs(platform.ServiceName)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("block the network for the core: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	cfg := mgr.Config{
@@ -175,7 +175,7 @@ func (p *Platform) uninstallRelay(m *mgr.Mgr) error {
 		}
 		service.Close()
 	}
-	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+FirewallRuleName).Run()
+	_ = exec.Command(systemExe("netsh"), "advfirewall", "firewall", "delete", "rule", "name="+FirewallRuleName).Run()
 	_ = os.RemoveAll(p.relayDir())
 	_ = os.Remove(filepath.Join(p.stateDir, splitMarker))
 	return nil

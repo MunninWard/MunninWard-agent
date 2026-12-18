@@ -1,13 +1,13 @@
 module github.com/MunninWard/MunninWard-agent
 
-go 1.25
+go 1.26.12
 
 require (
 	github.com/coder/websocket v1.8.13
-	golang.org/x/sys v0.41.0
+	golang.org/x/sys v0.49.0
 )
 
-require github.com/Microsoft/go-winio v0.6.2
+require github.com/Microsoft/go-winio v0.6.4
 
 require (
 	github.com/ebitengine/purego v0.10.2 // indirect

@@ -22,7 +22,7 @@ func (k keeper) RelayState() (guard.ServiceState, error) { return k.p.RelayState
 func (k keeper) StartRelay() error                       { return k.p.StartRelay() }
 
 func launchctl(args ...string) (string, error) {
-	out, err := exec.Command("launchctl", args...).CombinedOutput()
+	out, err := exec.Command("/bin/launchctl", args...).CombinedOutput()
 	return string(out), err
 }
 

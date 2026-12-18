@@ -211,8 +211,8 @@ are in the secrets (see the workflow).
 Go is run through Docker, so a local Go install is not needed:
 
 ```sh
-docker run --rm -v "$PWD:/src" -w /src golang:1.25-alpine sh -c "gofmt -l . ; go vet ./... && go test ./..."
-docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 golang:1.25-alpine \
+docker run --rm -v "$PWD:/src" -w /src golang:1.26-alpine sh -c "gofmt -l . ; go vet ./... && go test ./..."
+docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 golang:1.26-alpine \
   go build -ldflags "-X main.version=$(cat VERSION)-dev" -o bin/muninnward-agent ./cmd/muninnward-agent
 ```
 

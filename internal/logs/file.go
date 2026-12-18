@@ -10,7 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
+
+	"github.com/MunninWard/MunninWard-agent/internal/logging"
 
 	"fmt"
 )
@@ -42,9 +45,26 @@ type FileSource struct {
 	State    *StateStore
 	Poll     time.Duration
 	Severity func(line string) string
+
+	refusedMu sync.Mutex
+	refused   map[string]bool
 }
 
 func (f *FileSource) Name() string { return f.Origin }
+
+// refuse notes once that a file is never followed (see Forbidden).
+func (f *FileSource) refuse(path string) {
+	f.refusedMu.Lock()
+	defer f.refusedMu.Unlock()
+	if f.refused == nil {
+		f.refused = map[string]bool{}
+	}
+	if f.refused[path] {
+		return
+	}
+	f.refused[path] = true
+	logging.Logger().Warn("a log source may not follow this file; it is left out", "file", path)
+}
 
 func (f *FileSource) key(path string) string { return "file:" + path }
 
@@ -79,6 +99,10 @@ func (f *FileSource) Run(ctx context.Context, emit func(Event)) error {
 			matches = matches[:maxFiles]
 		}
 		for _, path := range matches {
+			if Forbidden(path) {
+				f.refuse(path)
+				continue
+			}
 			if err := f.follow(path, emit, severity); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("follow %s: %w", path, err)
 			}

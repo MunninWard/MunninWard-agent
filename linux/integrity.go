@@ -116,6 +116,6 @@ func (p *Platform) ShuttingDown() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// "stopping" is printed (with a non-zero exit status) while the machine shuts down or reboots.
-	out, _ := exec.CommandContext(ctx, "systemctl", "is-system-running").Output()
+	out, _ := exec.CommandContext(ctx, sysTool("systemctl"), "is-system-running").Output()
 	return strings.TrimSpace(string(out)) == "stopping"
 }

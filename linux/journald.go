@@ -40,7 +40,7 @@ func (j *journaldSource) Run(ctx context.Context, emit func(logs.Event)) error {
 	}
 	var cursor string
 	j.state.Get(j.key(), &cursor)
-	cmd := exec.CommandContext(ctx, "journalctl", journalctlArgs(cursor, j.unit, j.minSeverity, j.directory)...)
+	cmd := exec.CommandContext(ctx, sysTool("journalctl"), journalctlArgs(cursor, j.unit, j.minSeverity, j.directory)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("journalctl output: %w", err)

@@ -147,7 +147,7 @@ const (
 func systemctl(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, "systemctl", args...).Run(); err != nil {
+	if err := exec.CommandContext(ctx, sysTool("systemctl"), args...).Run(); err != nil {
 		return fmt.Errorf("systemctl %s failed", args[0])
 	}
 	return nil

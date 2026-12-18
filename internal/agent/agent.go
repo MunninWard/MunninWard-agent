@@ -301,11 +301,19 @@ func (a *Agent) loadCachedConfig() {
 	a.setConfig(cfg, signed.Version)
 }
 
+// ErrConfigRollback means an older configuration than the one in use was offered. Every version the platform signs
+// is valid for ever, so without this check whoever can write to the connection could put an old one back (one
+// that, say, had the logs turned off).
+var ErrConfigRollback = errors.New("an older configuration than the one in use is refused")
+
 // applyConfig verifies, applies and caches a configuration from the gateway.
 func (a *Agent) applyConfig(signed config.Signed) error {
 	cfg, err := config.Verify(a.state.ConfigSigningKey, a.state.AgentID, signed)
 	if err != nil {
 		return fmt.Errorf("verify configuration %d: %w", signed.Version, err)
+	}
+	if _, current := a.Config(); signed.Version < current {
+		return fmt.Errorf("configuration %d (in use: %d): %w", signed.Version, current, ErrConfigRollback)
 	}
 	a.setConfig(cfg, signed.Version)
 	if encoded, err := json.Marshal(signed); err == nil {

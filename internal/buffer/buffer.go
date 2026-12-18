@@ -183,11 +183,25 @@ func (b *Buffer) Ack(seq uint64) error {
 		return nil
 	}
 	b.acked = seq
-	if err := os.WriteFile(filepath.Join(b.dir, "acked"), []byte(strconv.FormatUint(seq, 10)), 0o600); err != nil {
+	if err := writeAcked(b.dir, seq); err != nil {
 		return fmt.Errorf("save delivered position: %w", err)
 	}
 	if err := b.compact(); err != nil {
 		return fmt.Errorf("compact buffer: %w", err)
+	}
+	return nil
+}
+
+// writeAcked stores the delivered position in one step: a crash in the middle never leaves an empty file, which
+// would make the agent send everything again.
+func writeAcked(dir string, seq uint64) error {
+	temp := filepath.Join(dir, "acked.tmp")
+	if err := os.WriteFile(temp, []byte(strconv.FormatUint(seq, 10)), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(temp, filepath.Join(dir, "acked")); err != nil {
+		_ = os.Remove(temp)
+		return err
 	}
 	return nil
 }

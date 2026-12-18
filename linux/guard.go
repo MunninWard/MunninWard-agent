@@ -87,7 +87,7 @@ func parseServiceState(output string) guard.ServiceState {
 }
 
 func systemctlShow(unit string) (string, error) {
-	out, err := exec.Command("systemctl", "show", unit, "--property=LoadState,ActiveState,UnitFileState").Output()
+	out, err := exec.Command(sysTool("systemctl"), "show", unit, "--property=LoadState,ActiveState,UnitFileState").Output()
 	if err != nil {
 		return "", fmt.Errorf("systemctl show %s: %w", unit, err)
 	}
@@ -104,10 +104,10 @@ func (k keeper) State() (guard.ServiceState, error) {
 
 func (k keeper) Start() error {
 	// Unmasking and resetting a failed state may have nothing to do; starting must work.
-	_ = exec.Command("systemctl", "unmask", agentUnitName).Run()
-	_ = exec.Command("systemctl", "reset-failed", agentUnitName).Run()
+	_ = exec.Command(sysTool("systemctl"), "unmask", agentUnitName).Run()
+	_ = exec.Command(sysTool("systemctl"), "reset-failed", agentUnitName).Run()
 	for _, args := range [][]string{{"enable", agentUnitName}, {"start", agentUnitName}} {
-		if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %v: %w: %s", args, err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -125,8 +125,8 @@ func (k keeper) GuardState() (guard.JobState, error) {
 		return state, nil
 	}
 	// `is-active` answers with its exit status; "inactive" is an answer, not a failure.
-	out, _ := exec.Command("systemctl", "is-active", GuardTimerName).Output()
-	enabled, _ := exec.Command("systemctl", "is-enabled", GuardTimerName).Output()
+	out, _ := exec.Command(sysTool("systemctl"), "is-active", GuardTimerName).Output()
+	enabled, _ := exec.Command(sysTool("systemctl"), "is-enabled", GuardTimerName).Output()
 	state.Active = strings.TrimSpace(string(out)) == "active" && strings.TrimSpace(string(enabled)) == "enabled"
 	return state, nil
 }
@@ -146,7 +146,7 @@ func (k keeper) InstallGuard(binary string) error {
 		return fmt.Errorf("write %s: %w", GuardTimerPath, err)
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", GuardTimerName}} {
-		if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %v: %w: %s", args, err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -154,12 +154,12 @@ func (k keeper) InstallGuard(binary string) error {
 }
 
 func (k keeper) RemoveGuard() error {
-	_ = exec.Command("systemctl", "disable", "--now", GuardTimerName).Run()
+	_ = exec.Command(sysTool("systemctl"), "disable", "--now", GuardTimerName).Run()
 	for _, path := range []string{GuardTimerPath, GuardServicePath} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove %s: %w", path, err)
 		}
 	}
-	_ = exec.Command("systemctl", "daemon-reload").Run()
+	_ = exec.Command(sysTool("systemctl"), "daemon-reload").Run()
 	return nil
 }

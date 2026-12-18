@@ -41,15 +41,15 @@ func (p *Platform) InstallService(binary string) error {
 		return fmt.Errorf("write %s: %w", PlistPath, err)
 	}
 	// Reinstall: unload the old definition first (fails harmlessly when it is not loaded).
-	_ = exec.Command("launchctl", "bootout", "system/"+Label).Run()
-	_ = exec.Command("launchctl", "bootout", "system/"+RelayLabel).Run()
-	_ = exec.Command("launchctl", "bootout", "system/"+LogTapLabel).Run()
+	_ = exec.Command("/bin/launchctl", "bootout", "system/"+Label).Run()
+	_ = exec.Command("/bin/launchctl", "bootout", "system/"+RelayLabel).Run()
+	_ = exec.Command("/bin/launchctl", "bootout", "system/"+LogTapLabel).Run()
 	for _, args := range [][]string{
 		{"bootstrap", "system", PlistPath},
 		{"enable", "system/" + Label},
 		{"kickstart", "-k", "system/" + Label},
 	} {
-		if out, err := exec.Command("launchctl", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command("/bin/launchctl", args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("launchctl %v: %w: %s", args, err, out)
 		}
 	}
@@ -84,7 +84,7 @@ func (p *Platform) UninstallService() error {
 	if err := p.uninstallRelay(); err != nil {
 		return err
 	}
-	_ = exec.Command("launchctl", "bootout", "system/"+Label).Run()
+	_ = exec.Command("/bin/launchctl", "bootout", "system/"+Label).Run()
 	if err := os.Remove(PlistPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove %s: %w", PlistPath, err)
 	}

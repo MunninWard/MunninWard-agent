@@ -89,7 +89,7 @@ func (k keeper) startService(name string) error {
 func (k keeper) Repair(binary string) error { return k.p.InstallService(binary) }
 
 func (k keeper) GuardState() (guard.JobState, error) {
-	out, err := exec.Command("schtasks", "/Query", "/TN", GuardTaskName, "/XML").Output()
+	out, err := exec.Command(systemExe("schtasks"), "/Query", "/TN", GuardTaskName, "/XML").Output()
 	if err != nil {
 		// A task that is not there answers with an error: that is the state, not a failure.
 		return guard.JobState{}, nil
@@ -106,7 +106,7 @@ func (k keeper) InstallGuard(binary string) error {
 		return fmt.Errorf("write the guard task: %w", err)
 	}
 	defer os.Remove(file)
-	if out, err := exec.Command("schtasks", "/Create", "/TN", GuardTaskName, "/XML", file, "/F").CombinedOutput(); err != nil {
+	if out, err := exec.Command(systemExe("schtasks"), "/Create", "/TN", GuardTaskName, "/XML", file, "/F").CombinedOutput(); err != nil {
 		return fmt.Errorf("create the guard task: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -117,7 +117,7 @@ func (k keeper) RemoveGuard() error {
 	if err != nil || !state.Installed {
 		return err
 	}
-	if out, err := exec.Command("schtasks", "/Delete", "/TN", GuardTaskName, "/F").CombinedOutput(); err != nil {
+	if out, err := exec.Command(systemExe("schtasks"), "/Delete", "/TN", GuardTaskName, "/F").CombinedOutput(); err != nil {
 		return fmt.Errorf("delete the guard task: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -426,3 +426,35 @@ func TestAgentPinsANewSigningKeyOnlyWhenThePinnedKeySignedIt(t *testing.T) {
 		t.Fatalf("pinned key not stored: %v %s", err, state.ConfigSigningKey)
 	}
 }
+
+func TestAgentRefusesAnOlderSignedConfigurationThanTheOneInUse(t *testing.T) {
+	var gateway *fakeGateway
+	gateway = &fakeGateway{afterAuth: func(ctx context.Context, conn *websocket.Conn) {
+		// Version 1 is signed by the platform's key, but the agent already runs version 2.
+		raw := json.RawMessage(`{"schemaVersion":1,"reporting":{"metricsIntervalSec":60,"heartbeatIntervalSec":30},"monitoring":{"cpu":{"enabled":false,"threshold":99,"durationSec":60,"cooldownSec":900}}}`)
+		text, _ := protocol.ConfigSignaturePayload(gateway.agentID, 1, raw)
+		envelope, _ := protocol.NewEnvelope("config", "", protocol.ConfigMessage{
+			Version: 1, Config: raw, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(gateway.signKey, []byte(text))),
+		})
+		data, _ := json.Marshal(envelope)
+		_ = conn.Write(ctx, websocket.MessageText, data)
+	}}
+	a, _ := setup(t, gateway)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = a.Run(ctx) }()
+	for {
+		ack := waitFor(t, gateway.received, "config.ack")
+		var payload protocol.ConfigAck
+		_ = json.Unmarshal(ack.Payload, &payload)
+		if payload.Version == 1 {
+			if payload.Applied {
+				t.Fatal("an older configuration was applied")
+			}
+			break
+		}
+	}
+	if cfg, version := a.Config(); version != 2 || cfg.Monitoring.CPU.Threshold != 75 {
+		t.Fatalf("the configuration in use changed: v%d %+v", version, cfg.Monitoring.CPU)
+	}
+}

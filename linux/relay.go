@@ -62,10 +62,10 @@ func (p *Platform) RelayState() (guard.ServiceState, error) {
 
 // StartRelay starts the relay again (the guard calls it).
 func (p *Platform) StartRelay() error {
-	_ = exec.Command("systemctl", "unmask", RelayServiceName).Run()
-	_ = exec.Command("systemctl", "reset-failed", RelayServiceName).Run()
+	_ = exec.Command(sysTool("systemctl"), "unmask", RelayServiceName).Run()
+	_ = exec.Command(sysTool("systemctl"), "reset-failed", RelayServiceName).Run()
 	for _, args := range [][]string{{"enable", RelayServiceName}, {"start", RelayServiceName}} {
-		if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %v: %w: %s", args, err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -127,11 +127,11 @@ func ensureRelayAccount() (*user.User, error) {
 		}
 		args := []string{"--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent",
 			"--shell", loginShell(), "--comment", relayComment, RelayUser}
-		if out, err := exec.Command("useradd", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("useradd"), args...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("create the account %s: %w: %s", RelayUser, err, strings.TrimSpace(string(out)))
 		}
 		// A system account has no password; this makes sure of it.
-		_ = exec.Command("passwd", "-l", RelayUser).Run()
+		_ = exec.Command(sysTool("passwd"), "-l", RelayUser).Run()
 		if found, err = user.Lookup(RelayUser); err != nil {
 			return nil, fmt.Errorf("look up the new account %s: %w", RelayUser, err)
 		}
@@ -180,10 +180,13 @@ func (p *Platform) installRelay(binary string) error {
 	}
 	// A ssh login as the relay's account is refused whatever else is set up (it has no password and no shell either).
 	if _, err := os.Stat(filepath.Dir(sshdDropIn)); err == nil {
-		_ = os.WriteFile(sshdDropIn, []byte("# MuninnWard: the relay's account never logs in.\nDenyUsers "+RelayUser+"\n"), 0o644)
+		if err := os.WriteFile(sshdDropIn, []byte("# MuninnWard: the relay's account never logs in.\nDenyUsers "+RelayUser+"\n"), 0o644); err != nil {
+			// The account has no password and no shell, so this is a second lock: say it, but go on.
+			fmt.Fprintf(os.Stderr, "warning: could not write %s: %v\n", sshdDropIn, err)
+		}
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", RelayServiceName}, {"restart", RelayServiceName}} {
-		if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %v: %w: %s", args, err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -193,17 +196,17 @@ func (p *Platform) installRelay(binary string) error {
 // uninstallRelay stops and removes the relay's service, its account and its directory. An account that is not the
 // agent's own (its comment is not ours) is left alone.
 func (p *Platform) uninstallRelay() error {
-	_ = exec.Command("systemctl", "disable", "--now", RelayServiceName).Run()
+	_ = exec.Command(sysTool("systemctl"), "disable", "--now", RelayServiceName).Run()
 	if err := os.Remove(RelayUnitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove %s: %w", RelayUnitPath, err)
 	}
 	_ = os.Remove(p.splitMarkerPath())
 	_ = os.Remove(sshdDropIn)
-	_ = exec.Command("systemctl", "daemon-reload").Run()
+	_ = exec.Command(sysTool("systemctl"), "daemon-reload").Run()
 	if _, err := user.Lookup(RelayUser); err == nil {
 		if raw, err := os.ReadFile("/etc/passwd"); err == nil {
 			if _, comment, ok := readPasswd(string(raw), RelayUser); ok && comment == relayComment {
-				if out, err := exec.Command("userdel", RelayUser).CombinedOutput(); err != nil {
+				if out, err := exec.Command(sysTool("userdel"), RelayUser).CombinedOutput(); err != nil {
 					return fmt.Errorf("remove the account %s: %w: %s", RelayUser, err, strings.TrimSpace(string(out)))
 				}
 			}

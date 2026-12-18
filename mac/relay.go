@@ -82,7 +82,7 @@ func (p *Platform) StartRelay() error {
 }
 
 func dscl(args ...string) (string, error) {
-	out, err := exec.Command("dscl", append([]string{"."}, args...)...).CombinedOutput()
+	out, err := exec.Command("/usr/bin/dscl", append([]string{"."}, args...)...).CombinedOutput()
 	return string(out), err
 }
 

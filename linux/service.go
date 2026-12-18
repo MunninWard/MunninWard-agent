@@ -36,7 +36,7 @@ func (p *Platform) InstallService(binary string) error {
 		return fmt.Errorf("write %s: %w", UnitPath, err)
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", "muninnward-agent.service"}, {"restart", "muninnward-agent.service"}} {
-		if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %v: %w: %s", args, err, out)
 		}
 	}
@@ -69,7 +69,7 @@ func (p *Platform) UninstallService() error {
 	if err := p.uninstallRelay(); err != nil {
 		return err
 	}
-	_ = exec.Command("systemctl", "disable", "--now", "muninnward-agent.service").Run()
+	_ = exec.Command(sysTool("systemctl"), "disable", "--now", "muninnward-agent.service").Run()
 	// The unit that locks the firewall of an isolated machine at boot belongs to the agent.
 	if err := p.RemoveEarlyLock(); err != nil {
 		return err
@@ -77,6 +77,6 @@ func (p *Platform) UninstallService() error {
 	if err := os.Remove(UnitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove %s: %w", UnitPath, err)
 	}
-	_ = exec.Command("systemctl", "daemon-reload").Run()
+	_ = exec.Command(sysTool("systemctl"), "daemon-reload").Run()
 	return nil
 }

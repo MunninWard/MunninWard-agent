@@ -131,7 +131,7 @@ func (p *Platform) Unlock() error {
 		}
 	}
 	if changed {
-		if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), "daemon-reload").CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl daemon-reload: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	}
@@ -159,7 +159,7 @@ func (p *Platform) Lock() error {
 		}
 	}
 	if changed {
-		if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
+		if out, err := exec.Command(sysTool("systemctl"), "daemon-reload").CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl daemon-reload: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	}
