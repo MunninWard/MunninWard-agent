@@ -1,20 +1,19 @@
 package agent
 
 import (
-	"crypto/ed25519"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
-
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
-	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 )
 
 // ErrForbidden means the platform closed the connection as forbidden without a signed revoked

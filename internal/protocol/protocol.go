@@ -205,6 +205,10 @@ type Auth struct {
 	AgentVersion *string `json:"agentVersion"`
 	// ConfigKey is the configuration signing key the agent has pinned.
 	ConfigKey string `json:"configKey,omitempty"`
+	// Frames is the frame mode the agent wants (FramesSigned) and AgentNonce its own nonce; both are
+	// covered by Signature when they are set (AuthChallengeSigned). Only sent to a gateway whose hello was signed.
+	Frames     string `json:"frames,omitempty"`
+	AgentNonce string `json:"agentNonce,omitempty"`
 }
 
 // KeyRotate proposes a new agent key; Proof is a signature with the NEW private key.

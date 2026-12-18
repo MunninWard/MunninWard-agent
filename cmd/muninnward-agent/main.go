@@ -132,6 +132,8 @@ func main() {
 					return serverErr
 				}
 				whole.Connector = server
+				// The core cannot see who is at the other end of the relay: only signed frames count.
+				whole.RequireSigned = true
 			}
 			return whole.Run(ctx)
 		}

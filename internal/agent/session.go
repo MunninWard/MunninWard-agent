@@ -19,6 +19,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/secure"
 	"github.com/MunninWard/MunninWard-agent/internal/transport"
 )
 
@@ -102,14 +103,15 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	conn.SetReadLimit(4 << 20)
 
 	// Handshake: hello (nonce) -> auth (signature) -> auth.ok.
-	hello, err := read(dialCtx, conn)
-	if err != nil || hello.Type != "hello" {
-		return false, closeError(fmt.Errorf("handshake: %w", errors.Join(err, errors.New("expected hello"))))
+	pinned, err := base64.RawURLEncoding.DecodeString(a.state.ConfigSigningKey)
+	if err != nil || len(pinned) != ed25519.PublicKeySize {
+		return false, errors.New("handshake: the pinned signing key is invalid")
 	}
-	var h protocol.Hello
-	if err := json.Unmarshal(hello.Payload, &h); err != nil || h.Nonce == "" {
-		return false, errors.New("handshake: invalid hello")
+	greeting, err := secure.ReadHello(dialCtx, conn, a.state.AgentID, ed25519.PublicKey(pinned), a.requireSigned(), a.noteViolation)
+	if err != nil {
+		return false, closeError(fmt.Errorf("handshake: %w", err))
 	}
+	h := greeting.Hello
 	timestamp := time.Now().UnixMilli()
 	version := a.Version
 	authKey := a.key
@@ -117,14 +119,37 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	if usingNext {
 		authKey = a.nextKey
 	}
-	if err := a.send(dialCtx, conn, "auth", "", protocol.Auth{
+	auth := protocol.Auth{
 		AgentID:      a.state.AgentID,
 		Timestamp:    timestamp,
 		Signature:    identity.Sign(authKey, protocol.AuthChallenge(h.Nonce, a.state.AgentID, timestamp)),
 		AgentVersion: &version,
 		ConfigKey:    a.state.ConfigSigningKey,
-	}); err != nil {
+	}
+	var signed *secure.Conn
+	if greeting.Signed {
+		// From here every frame is signed, both ways. The mode and the agent's nonce are part of what the
+		// auth signature covers, so nobody can change them on the way.
+		agentNonce, err := newAgentNonce()
+		if err != nil {
+			return false, err
+		}
+		keys, err := a.signedFrameKeys(h.Nonce, agentNonce, authKey)
+		if err != nil {
+			return false, err
+		}
+		auth.Frames, auth.AgentNonce = protocol.FramesSigned, agentNonce
+		auth.Signature = identity.Sign(authKey, protocol.AuthChallengeSigned(h.Nonce, a.state.AgentID, timestamp, agentNonce))
+		signed = secure.New(conn, keys, a.noteViolation)
+		// The auth message proves itself with its own signature and is sent as it is; the frames start after it.
+	}
+	if err := a.send(dialCtx, conn, "auth", "", auth); err != nil {
 		return false, err
+	}
+	if signed != nil {
+		// "revoked" is the one answer that proves itself and may come without a frame.
+		signed.AllowPlainOnce("revoked")
+		conn = signed
 	}
 	reply, err := read(dialCtx, conn)
 	if err != nil {
@@ -145,8 +170,12 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	if err := json.Unmarshal(reply.Payload, &ok); err != nil {
 		return false, fmt.Errorf("handshake: invalid auth.ok: %w", err)
 	}
-	a.Logger.Info("connected", "agentId", a.state.AgentID, "configVersion", ok.ConfigVersion)
+	a.Logger.Info("connected", "agentId", a.state.AgentID, "configVersion", ok.ConfigVersion, "signedFrames", signed != nil)
 	a.markConnected()
+	if signed != nil {
+		a.pinSignedFrames()
+	}
+	a.reportViolations()
 	if usingNext {
 		// The platform already has the rotated key: make it the agent's key.
 		if err := a.Store.PromoteNextKey(); err != nil {

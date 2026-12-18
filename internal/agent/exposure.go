@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-
 	"github.com/MunninWard/MunninWard-agent/internal/exposure"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"

@@ -34,6 +34,9 @@ type State struct {
 	EnrolledAt time.Time `json:"enrolledAt"`
 	// Mode is prod or dev (see mode.go); empty for agents installed before 0.5.1.
 	Mode string `json:"mode,omitempty"`
+	// Frames is protocol.FramesSigned once this agent has been connected with signed frames: from then on it
+	// refuses a connection that is not signed (nobody can take the signatures away).
+	Frames string `json:"frames,omitempty"`
 }
 
 // Store reads and writes the agent's state directory.

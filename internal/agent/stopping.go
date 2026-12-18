@@ -5,12 +5,11 @@ import (
 	"errors"
 	"time"
 
-
 	"github.com/MunninWard/MunninWard-agent/internal/guard"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
-	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )

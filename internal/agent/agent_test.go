@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,12 +56,83 @@ type fakeGateway struct {
 	afterAuth func(ctx context.Context, conn *websocket.Conn)
 	// respond answers frames from the agent (e.g. logs.batch) while the test runs.
 	respond func(ctx context.Context, conn *websocket.Conn, frame protocol.Envelope)
+
+	// signed makes the gateway sign every frame (0.5.10): the hello, what it sends, and it requires the agent's
+	// frames to be signed. signedFrom: the number of the first connection that is signed (1: all; 0 counts as 1).
+	signed     bool
+	signedFrom int
+	// tamper changes a frame on its way to the agent, after it was signed (a hostile relay).
+	tamper func(kind string, frame *protocol.SignedFrame)
+
+	mu          sync.Mutex
+	connections int
+	sessions    map[*websocket.Conn]*gatewaySession
+	// authenticated counts the connections that got as far as a valid auth.
+	authenticated int
+}
+
+// gatewaySession is the signed-frame state of one connection.
+type gatewaySession struct {
+	signed            bool
+	nonce, agentNonce string
+	sendSeq, recvSeq  uint64
+	mu                sync.Mutex
+}
+
+func (g *fakeGateway) session(conn *websocket.Conn) *gatewaySession {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.sessions[conn]
 }
 
 func (g *fakeGateway) write(ctx context.Context, conn *websocket.Conn, kind string, payload any) {
 	envelope, _ := protocol.NewEnvelope(kind, "", payload)
+	if s := g.session(conn); s != nil && s.signed {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.sendSeq++
+		frame := protocol.SignedFrame{V: 1, Type: kind, Seq: s.sendSeq, Body: string(envelope.Payload)}
+		frame.Sig = base64.RawURLEncoding.EncodeToString(ed25519.Sign(g.signKey, []byte(
+			protocol.FrameText(g.agentID, s.nonce, s.agentNonce, protocol.DirGatewayToAgent, s.sendSeq, kind, "", frame.Body))))
+		if g.tamper != nil {
+			g.tamper(kind, &frame)
+		}
+		data, _ := json.Marshal(frame)
+		_ = conn.Write(ctx, websocket.MessageText, data)
+		return
+	}
 	data, _ := json.Marshal(envelope)
 	_ = conn.Write(ctx, websocket.MessageText, data)
+}
+
+// readFrame reads one frame from the agent as a plain envelope; in a signed session it is checked first.
+func (g *fakeGateway) readFrame(ctx context.Context, conn *websocket.Conn, s *gatewaySession) (protocol.Envelope, error) {
+	_, data, err := conn.Read(ctx)
+	if err != nil {
+		return protocol.Envelope{}, err
+	}
+	var frame protocol.Envelope
+	if s == nil || !s.signed {
+		_ = json.Unmarshal(data, &frame)
+		return frame, nil
+	}
+	var signed protocol.SignedFrame
+	if err := json.Unmarshal(data, &signed); err != nil || signed.Sig == "" {
+		g.t.Errorf("the agent sent a frame without a signature in a signed session: %s", data)
+		return frame, errors.New("unsigned")
+	}
+	signature, _ := base64.RawURLEncoding.DecodeString(signed.Sig)
+	text := protocol.FrameText(g.agentID, s.nonce, s.agentNonce, protocol.DirAgentToGateway, signed.Seq, signed.Type, signed.ID, signed.Body)
+	if !ed25519.Verify(g.agentKey, []byte(text), signature) {
+		g.t.Errorf("the agent signed a %s frame wrongly", signed.Type)
+		return frame, errors.New("bad signature")
+	}
+	s.recvSeq++
+	if signed.Seq != s.recvSeq {
+		g.t.Errorf("the agent's frame number %d came when %d was next", signed.Seq, s.recvSeq)
+		return frame, errors.New("sequence")
+	}
+	return protocol.Envelope{V: signed.V, Type: signed.Type, ID: signed.ID, Payload: json.RawMessage(signed.Body)}, nil
 }
 
 func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +143,28 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	ctx := r.Context()
 	nonce := "nonce-123"
-	g.write(ctx, conn, "hello", protocol.Hello{Nonce: nonce, ServerTime: time.Now().UnixMilli(), ProtocolVersion: 1})
+	g.mu.Lock()
+	g.connections++
+	number := g.connections
+	if g.sessions == nil {
+		g.sessions = map[*websocket.Conn]*gatewaySession{}
+	}
+	sess := &gatewaySession{nonce: nonce, signed: g.signed && number >= max(g.signedFrom, 1)}
+	g.sessions[conn] = sess
+	g.mu.Unlock()
+	if sess.signed {
+		body, _ := json.Marshal(protocol.Hello{Nonce: nonce, ServerTime: time.Now().UnixMilli(), ProtocolVersion: 1})
+		hello := protocol.SignedFrame{V: 1, Type: "hello", Seq: 0, Body: string(body)}
+		hello.Sig = base64.RawURLEncoding.EncodeToString(ed25519.Sign(g.signKey, []byte(
+			protocol.FrameText(g.agentID, nonce, "", protocol.DirGatewayToAgent, 0, "hello", "", hello.Body))))
+		data, _ := json.Marshal(hello)
+		_ = conn.Write(ctx, websocket.MessageText, data)
+	} else {
+		sess.signed = false
+		hello, _ := protocol.NewEnvelope("hello", "", protocol.Hello{Nonce: nonce, ServerTime: time.Now().UnixMilli(), ProtocolVersion: 1})
+		data, _ := json.Marshal(hello)
+		_ = conn.Write(ctx, websocket.MessageText, data)
+	}
 	_, data, err := conn.Read(ctx)
 	if err != nil {
 		return
@@ -80,22 +174,33 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var auth protocol.Auth
 	_ = json.Unmarshal(envelope.Payload, &auth)
 	signature, _ := base64.RawURLEncoding.DecodeString(auth.Signature)
-	if envelope.Type != "auth" || !ed25519.Verify(g.agentKey, []byte(protocol.AuthChallenge(nonce, auth.AgentID, auth.Timestamp)), signature) {
+	challenge := protocol.AuthChallenge(nonce, auth.AgentID, auth.Timestamp)
+	if sess.signed {
+		if auth.Frames != protocol.FramesSigned || auth.AgentNonce == "" {
+			g.t.Errorf("the agent did not ask for signed frames in reply to a signed hello: %+v", auth)
+		}
+		sess.agentNonce = auth.AgentNonce
+		challenge = protocol.AuthChallengeSigned(nonce, auth.AgentID, auth.Timestamp, auth.AgentNonce)
+	} else if auth.Frames != "" {
+		g.t.Errorf("the agent asked for signed frames from a gateway that did not sign its hello")
+	}
+	if envelope.Type != "auth" || !ed25519.Verify(g.agentKey, []byte(challenge), signature) {
 		_ = conn.Close(protocol.CloseUnauthorized, "authentication failed")
 		return
 	}
+	g.mu.Lock()
+	g.authenticated++
+	g.mu.Unlock()
 	g.write(ctx, conn, "auth.ok", protocol.AuthOK{AgentID: g.agentID, HeartbeatIntervalSec: 30, ConfigVersion: 2, Features: g.features})
 	raw := json.RawMessage(`{"schemaVersion":1,"reporting":{"metricsIntervalSec":60,"heartbeatIntervalSec":30},"monitoring":{"cpu":{"enabled":true,"threshold":75,"durationSec":60,"cooldownSec":900}}}`)
 	text, _ := protocol.ConfigSignaturePayload(g.agentID, 2, raw)
 	g.write(ctx, conn, "config", protocol.ConfigMessage{Version: 2, Config: raw, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(g.signKey, []byte(text)))})
 	go func() {
 		for {
-			_, data, err := conn.Read(ctx)
+			frame, err := g.readFrame(ctx, conn, sess)
 			if err != nil {
 				return
 			}
-			var frame protocol.Envelope
-			_ = json.Unmarshal(data, &frame)
 			if g.respond != nil {
 				g.respond(ctx, conn, frame)
 			}
