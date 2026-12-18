@@ -131,11 +131,8 @@ func TestHeartbeatSaysWhichActionsTheMachineAllows(t *testing.T) {
 		a, store := setup(t, gateway)
 		a.Platform = responsePlatform{fakePlatform: fakePlatform{dir: store.Dir}, responder: &recordingResponder{}}
 		a.modeForActions = func() string { return identity.ModeProd }
-		if c.allow != nil {
-			if err := response.SavePolicy(store.Dir, response.Policy{Allowed: c.allow}); err != nil {
-				t.Fatal(err)
-			}
-		}
+		allow := c.allow
+		a.policyOverride = func() response.Policy { return response.NewPolicy(allow, 0) }
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() { _ = a.Run(ctx) }()
 		var beat protocol.Heartbeat
@@ -153,12 +150,10 @@ func TestHeartbeatSaysWhichActionsTheMachineAllows(t *testing.T) {
 
 func TestAMachineOnlyReportsWhatItCanDo(t *testing.T) {
 	gateway := &fakeGateway{features: []string{protocol.FeatureResponse}}
-	a, store := setup(t, gateway)
+	a, _ := setup(t, gateway)
 	// A platform that cannot do anything (an operating system without support yet).
 	a.modeForActions = func() string { return identity.ModeProd }
-	if err := response.SavePolicy(store.Dir, response.Policy{Allowed: response.Permissions}); err != nil {
-		t.Fatal(err)
-	}
+	a.policyOverride = response.AllowAll
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = a.Run(ctx) }()
@@ -196,9 +191,7 @@ func TestAnOrderIsCarriedOutAnswerAndRecorded(t *testing.T) {
 	a, store := setup(t, gateway)
 	a.Platform = responsePlatform{fakePlatform: fakePlatform{dir: store.Dir}, responder: responder}
 	a.modeForActions = func() string { return identity.ModeProd }
-	if err := response.SavePolicy(store.Dir, response.Policy{Allowed: []string{response.PermBlockIP}}); err != nil {
-		t.Fatal(err)
-	}
+	a.policyOverride = func() response.Policy { return response.NewPolicy([]string{response.PermBlockIP}, 0) }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = a.Run(ctx) }()
@@ -221,9 +214,9 @@ func TestAnOrderIsCarriedOutAnswerAndRecorded(t *testing.T) {
 	}
 }
 
-func TestAnAgentThatAllowsNothingRefusesEveryOrder(t *testing.T) {
+func TestAnAgentThePlatformAllowsNothingRefusesEveryOrder(t *testing.T) {
 	responder := &recordingResponder{}
-	gateway := &fakeGateway{features: []string{protocol.FeatureResponse}}
+	gateway := &fakeGateway{features: []string{protocol.FeatureResponse}, responseJSON: `,"response":{"allowed":[],"checkinMinutes":0}`}
 	gateway.afterAuth = func(ctx context.Context, conn *websocket.Conn) {
 		time.Sleep(300 * time.Millisecond)
 		sendOrder(gateway, ctx, conn, signedOrder(gateway, "order-one", response.BlockIP, response.Params{IP: "203.0.113.9"}, 5*time.Minute))
@@ -238,6 +231,6 @@ func TestAnAgentThatAllowsNothingRefusesEveryOrder(t *testing.T) {
 		t.Fatalf("result: %+v", got)
 	}
 	if responder.count() != 0 {
-		t.Fatal("nothing may be carried out when the machine allows nothing")
+		t.Fatal("nothing may be carried out when the platform allows nothing")
 	}
 }

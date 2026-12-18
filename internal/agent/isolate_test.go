@@ -83,9 +83,7 @@ func TestAnIsolationOrderLocksAnswersAndThenCutsTheNetwork(t *testing.T) {
 	a, store := setup(t, gateway)
 	a.Platform = isolatingPlatform{responsePlatform{fakePlatform: fakePlatform{dir: store.Dir}, responder: response.Unsupported{}}, network}
 	a.modeForActions = func() string { return identity.ModeProd }
-	if err := response.SavePolicy(store.Dir, response.Policy{Allowed: []string{response.PermIsolate}}); err != nil {
-		t.Fatal(err)
-	}
+	a.policyOverride = func() response.Policy { return response.NewPolicy([]string{response.PermIsolate}, 0) }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = a.Run(ctx) }()

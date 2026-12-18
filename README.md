@@ -145,17 +145,18 @@ with the key built into it, and rolls back by itself if the new version does not
 
 ## Actions: the platform acts on the machine (0.5.5)
 
-The platform can lock an account, end a session, block an address and isolate the machine, but only what you allow here:
+The platform can lock an account, end a session, block an address and isolate the machine. Which of them a machine accepts is
+set **in the platform**, per agent, under *Response* in its settings (admins and managers only); all four are allowed by
+default from 0.5.11. The setting travels in the signed configuration, so the agent checks it like any other setting, and it
+cannot be set on the machine: there is no file or command for it (before 0.5.11 it was `actions allow` and a file, which
+older agents keep using).
 
 ```
-muninnward-agent actions status
-muninnward-agent actions allow lock_account,kill_session,block_ip,isolate   # or: all
-muninnward-agent actions deny isolate
-muninnward-agent actions release-isolation
+muninnward-agent actions status             # shows what the platform allows
+muninnward-agent actions release-isolation  # lifts an isolation from the machine
 ```
 
-Nothing is allowed by default. The setting is a file (`actions.json`) only the service account can change, and the platform
-can never switch an action on or widen it. An agent in `dev` mode never carries out an action. Never root or
+An agent in `dev` mode never carries out an action. Never root or
 Administrator, never the last administrator and never the platform's own address. Isolating shuts down every network
 adapter behind a firewall lock that only lets the agent's own connection to the platform through, and it is put back if
 an adapter comes up or the machine restarts. `release-isolation` ends it from the machine. Protocol and limits:

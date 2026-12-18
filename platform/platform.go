@@ -136,7 +136,7 @@ type IsolationCapable interface {
 }
 
 // EarlyLocker is implemented where the firewall lock of an isolated machine must be put back
-// before the agent starts at boot. The machine's owner installs it with `actions allow isolate`.
+// before the agent starts at boot. The agent installs it while the platform allows isolation (the "isolate" order in its settings) and removes it when it does not.
 type EarlyLocker interface {
 	InstallEarlyLock(binary string) error
 	RemoveEarlyLock() error

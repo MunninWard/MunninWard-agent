@@ -81,6 +81,7 @@ type harness struct {
 	executor  *Executor
 	snapshot  inventory.Snapshot
 	mode      string
+	policy    Policy
 	counter   int
 }
 
@@ -108,6 +109,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.executor = &Executor{
 		Dir:       h.dir,
+		Policy:    func() Policy { return h.policy },
 		Mode:      func() string { return h.mode },
 		Verifier:  Verifier{AgentID: testAgent, SigningKey: func() string { return h.pub }, Now: func() time.Time { return h.now }},
 		Responder: h.responder,
@@ -124,9 +126,7 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) allow(names ...string) {
 	h.t.Helper()
-	if err := SavePolicy(h.dir, Policy{Allowed: names}); err != nil {
-		h.t.Fatal(err)
-	}
+	h.policy = NewPolicy(names, 0)
 }
 
 // order builds a signed order valid for five minutes.
@@ -498,61 +498,62 @@ func TestRestoreAndSweepBlocks(t *testing.T) {
 	}
 }
 
-func TestThePolicyFile(t *testing.T) {
-	dir := t.TempDir()
-	policy, err := LoadPolicy(dir)
-	if err != nil || len(policy.Allowed) != 0 {
-		t.Fatalf("no file allows nothing: %v %v", policy, err)
-	}
-	if err := SavePolicy(dir, Policy{Allowed: []string{"block_ip", "format_disk", "kill_session"}, CheckinMinutes: 100000}); err != nil {
-		t.Fatal(err)
-	}
-	policy, err = LoadPolicy(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestThePolicyComesFromTheConfiguration(t *testing.T) {
+	policy := NewPolicy([]string{"block_ip", "format_disk", "kill_session"}, 100000)
 	if got := strings.Join(policy.Allowed, ","); got != "kill_session,block_ip" {
 		t.Fatalf("only known permissions are kept: %s", got)
 	}
 	if policy.Checkin() != MaxCheckin {
 		t.Fatalf("checkin = %v", policy.Checkin())
 	}
-	if err := os.WriteFile(filepath.Join(dir, PolicyFile), []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
+	if NewPolicy(nil, -5).Checkin() != 0 {
+		t.Fatal("a negative check-in means never")
 	}
-	if _, err := LoadPolicy(dir); err == nil {
-		t.Fatal("a damaged file must not be read as 'allow'")
+	if got := strings.Join(AllowAll().Allowed, ","); got != strings.Join(Permissions, ",") {
+		t.Fatalf("with nothing set every order is allowed: %s", got)
 	}
 }
 
-func TestACLIAllowsAndDenies(t *testing.T) {
-	dir := t.TempDir()
+func TestWithoutAPolicySourceNothingIsAccepted(t *testing.T) {
+	h := newHarness(t)
+	h.executor.Policy = nil
+	result := h.run(BlockIP, Params{IP: "203.0.113.9"})
+	if result.State != StateRefused || result.Code != CodeNotAllowed {
+		t.Fatalf("result = %+v", result)
+	}
+	if got := h.executor.Allowed(); len(got) != 0 {
+		t.Fatalf("allowed = %v", got)
+	}
+}
+
+func TestTheCLIOnlyShowsAndNeverSets(t *testing.T) {
 	var out strings.Builder
-	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "block_ip,kill_session"}, &out, Hooks{}); err != nil {
+	for _, command := range [][]string{{"allow", "isolate"}, {"deny", "all"}} {
+		if err := RunCLI(identity.ModeProd, command, &out, Hooks{}); !errors.Is(err, ErrSetInPlatform) {
+			t.Fatalf("%v must be refused: %v", command, err)
+		}
+	}
+	if err := RunCLI(identity.ModeProd, []string{"reboot"}, &out, Hooks{}); err == nil {
+		t.Fatal("an unknown command must be refused")
+	}
+	hooks := Hooks{Current: func() (Policy, bool, error) { return NewPolicy([]string{"block_ip", "isolate"}, 30), true, nil }}
+	out.Reset()
+	if err := RunCLI(identity.ModeProd, []string{"status"}, &out, hooks); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "isolate"}, &out, Hooks{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"deny", "kill_session"}, &out, Hooks{}); err != nil {
-		t.Fatal(err)
-	}
-	policy, _ := LoadPolicy(dir)
-	if got := strings.Join(policy.Allowed, ","); got != "block_ip,isolate" {
-		t.Fatalf("allowed = %s", got)
-	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"allow", "reboot"}, &out, Hooks{}); err == nil {
-		t.Fatal("an unknown action must be refused")
-	}
-	if err := RunCLI(dir, identity.ModeProd, []string{"deny", "all"}, &out, Hooks{}); err != nil {
-		t.Fatal(err)
-	}
-	if policy, _ = LoadPolicy(dir); len(policy.Allowed) != 0 {
-		t.Fatalf("allowed = %v", policy.Allowed)
+	for _, want := range []string{"block_ip, isolate", "every 30m0s"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("status = %q, missing %q", out.String(), want)
+		}
 	}
 	out.Reset()
-	if err := RunCLI(dir, identity.ModeDev, []string{"status"}, &out, Hooks{}); err != nil || !strings.Contains(out.String(), "dev mode") {
+	if err := RunCLI(identity.ModeDev, []string{"status"}, &out, Hooks{}); err != nil || !strings.Contains(out.String(), "dev mode") {
 		t.Fatalf("status = %q %v", out.String(), err)
+	}
+	out.Reset()
+	none := Hooks{Current: func() (Policy, bool, error) { return Policy{}, false, nil }}
+	if err := RunCLI(identity.ModeProd, nil, &out, none); err != nil || !strings.Contains(out.String(), "No configuration from the platform yet") {
+		t.Fatalf("status without a configuration = %q %v", out.String(), err)
 	}
 }
 

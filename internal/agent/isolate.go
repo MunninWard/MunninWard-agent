@@ -10,7 +10,6 @@ import (
 
 	"github.com/MunninWard/MunninWard-agent/internal/isolation"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
-	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
@@ -37,13 +36,7 @@ func (a *Agent) setupIsolation(ctx context.Context) {
 			Logger:  a.Logger,
 			Event:   a.agentEvent,
 			Changed: a.dropConnection,
-			Checkin: func() time.Duration {
-				policy, err := response.LoadPolicy(a.Store.Dir)
-				if err != nil {
-					return 0
-				}
-				return policy.Checkin()
-			},
+			Checkin: func() time.Duration { return a.responsePolicy().Checkin() },
 		}
 		if err := a.isolation.Open(); err != nil {
 			a.Logger.Error("the isolation state could not be read", "err", err)

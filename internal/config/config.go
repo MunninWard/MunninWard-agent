@@ -107,6 +107,18 @@ type Config struct {
 	Persistence *Persistence `json:"persistence,omitempty"`
 	Exposure    *Exposure    `json:"exposure,omitempty"`
 	Posture     *Posture     `json:"posture,omitempty"`
+	// Response says which orders the platform may give this machine (agents from 0.5.11). Absent:
+	// all of them.
+	Response *Response `json:"response,omitempty"`
+}
+
+// Response is the platform's setting of which orders this machine accepts. The names are the
+// permissions of the response package (lock_account, kill_session, block_ip, isolate); unknown
+// names are ignored there. CheckinMinutes is how often an isolated machine asks the platform
+// whether the isolation is lifted (0: never; the response package caps it at 24 hours).
+type Response struct {
+	Allowed        []string `json:"allowed"`
+	CheckinMinutes int      `json:"checkinMinutes"`
 }
 
 // InventorySettings says whether the accounts are collected and how often (10 s to 1 h). Without

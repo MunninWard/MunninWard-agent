@@ -27,6 +27,9 @@ const actionTimeout = 25 * time.Second
 type Executor struct {
 	// Dir is the agent's state directory.
 	Dir string
+	// Policy is which orders the platform may give this machine, read from the signed
+	// configuration the agent is using right now. nil: no order is accepted.
+	Policy func() Policy
 	// Mode is the agent's mode; a dev agent refuses every order.
 	Mode      func() string
 	Verifier  Verifier
@@ -61,19 +64,22 @@ func (e *Executor) Open() error {
 	return err
 }
 
+// policy is what the platform currently allows; nothing when no policy source is set.
+func (e *Executor) policy() Policy {
+	if e.Policy == nil {
+		return Policy{}
+	}
+	return e.Policy()
+}
+
 // Allowed lists the permissions this machine gives, as the heartbeat reports them. A dev agent
-// reports none, and so does one whose actions file cannot be trusted.
+// reports none.
 func (e *Executor) Allowed() []string {
 	allowed := []string{}
 	if e.Mode != nil && e.Mode() == identity.ModeDev {
 		return allowed
 	}
-	policy, err := LoadPolicy(e.Dir)
-	if err != nil {
-		e.Logger.Warn("the actions file cannot be used; no action is allowed", "err", err)
-		return allowed
-	}
-	for _, permission := range policy.Allowed {
+	for _, permission := range e.policy().Allowed {
 		if e.canDo(permission) {
 			allowed = append(allowed, permission)
 		}
@@ -141,12 +147,7 @@ func (e *Executor) decide(ctx context.Context, order protocol.ActionOrder, now t
 	if !known {
 		return StateRefused, CodeUnknown
 	}
-	policy, err := LoadPolicy(e.Dir)
-	if err != nil {
-		e.Logger.Warn("the actions file cannot be used; the order is refused", "err", err)
-		return StateRefused, CodeNotAllowed
-	}
-	if !policy.Allows(permission) {
+	if !e.policy().Allows(permission) {
 		return StateRefused, CodeNotAllowed
 	}
 	parsed, err := ParseParams(order.Action, order.Params, now)

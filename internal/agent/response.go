@@ -3,11 +3,16 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/MunninWard/MunninWard-agent/internal/config"
+	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
@@ -33,7 +38,8 @@ func (a *Agent) setupResponse() {
 			responder = capable.Responder()
 		}
 		a.responder = &response.Executor{
-			Dir: a.Store.Dir,
+			Dir:    a.Store.Dir,
+			Policy: a.responsePolicy,
 			Mode: func() string {
 				if a.modeForActions != nil {
 					return a.modeForActions()
@@ -56,6 +62,99 @@ func (a *Agent) setupResponse() {
 		}
 		return nil
 	})
+}
+
+// policyOf is which orders a configuration allows. Without a setting every order is allowed: the
+// platform sets it (under Response in the agent's settings) and nothing on the machine can.
+func policyOf(cfg config.Config) response.Policy {
+	if cfg.Response == nil {
+		return response.AllowAll()
+	}
+	return response.NewPolicy(cfg.Response.Allowed, cfg.Response.CheckinMinutes)
+}
+
+// responsePolicy is which orders the platform allows, from the configuration in use right now.
+func (a *Agent) responsePolicy() response.Policy {
+	if a.policyOverride != nil {
+		return a.policyOverride()
+	}
+	cfg, _ := a.Config()
+	return policyOf(cfg)
+}
+
+// CachedPolicy is the policy of the last configuration the agent verified and cached, for `actions status`
+// on the machine. found is false when there is none yet.
+func CachedPolicy(store identity.Store, state identity.State) (response.Policy, bool, error) {
+	raw, err := store.ReadFile(configCacheFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return response.Policy{}, false, nil
+	}
+	if err != nil {
+		return response.Policy{}, false, err
+	}
+	var signed config.Signed
+	if err := json.Unmarshal(raw, &signed); err != nil {
+		return response.Policy{}, false, err
+	}
+	cfg, err := config.Verify(state.ConfigSigningKey, state.AgentID, signed)
+	if err != nil {
+		return response.Policy{}, false, err
+	}
+	return policyOf(cfg), true, nil
+}
+
+// earlyLockState is whether the firewall lock that comes back at boot is installed.
+type earlyLockState int
+
+const (
+	earlyLockUnknown earlyLockState = iota
+	earlyLockOn
+	earlyLockOff
+)
+
+// syncEarlyLock installs the unit that puts an isolated machine's firewall lock back before the
+// network comes up at boot, while the platform allows isolation (and the agent is not in dev
+// mode), and takes it away again when it does not. A failure is tried again at the next change.
+func (a *Agent) syncEarlyLock() {
+	_ = logging.Catch("sync the early firewall lock", func() error {
+		locker, ok := a.Platform.(platform.EarlyLocker)
+		if !ok || a.responder == nil {
+			return nil
+		}
+		a.earlyLockMu.Lock()
+		defer a.earlyLockMu.Unlock()
+		wanted := earlyLockOff
+		if !a.devMode() && a.responsePolicy().Allows(response.PermIsolate) {
+			wanted = earlyLockOn
+		}
+		if a.earlyLock == wanted {
+			return nil
+		}
+		var err error
+		if wanted == earlyLockOn {
+			path, pathErr := os.Executable()
+			if pathErr != nil {
+				return pathErr
+			}
+			if resolved, linkErr := filepath.EvalSymlinks(path); linkErr == nil {
+				path = resolved
+			}
+			err = locker.InstallEarlyLock(path)
+		} else {
+			err = locker.RemoveEarlyLock()
+		}
+		if err != nil {
+			a.Logger.Warn("the early firewall lock could not be set up", "err", err)
+			return nil
+		}
+		a.earlyLock = wanted
+		return nil
+	})
+}
+
+// devMode: a dev agent never carries out an order.
+func (a *Agent) devMode() bool {
+	return a.responder != nil && a.responder.Mode != nil && a.responder.Mode() == identity.ModeDev
 }
 
 // accountsNow takes a fresh account snapshot for the checks before an order.

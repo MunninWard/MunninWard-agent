@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,66 +12,34 @@ import (
 
 // CLIUsage describes the `actions` command.
 const CLIUsage = `  muninnward-agent actions status
-      Show which actions this machine allows the platform to order.
-  muninnward-agent actions allow ACTIONS
-      Allow actions (comma separated, or all): lock_account, kill_session, block_ip, isolate.
-      Nothing is allowed until you do. Only an administrator on this machine can change it;
-      the platform cannot.
-  muninnward-agent actions deny ACTIONS
-      Take actions away again (or all).
+      Show which actions the platform may order on this machine. They are set in the platform
+      (under Response in the agent's settings) and cannot be set on the machine.
   muninnward-agent actions release-isolation
       Lift an isolation on this machine yourself (firewall lock off, network adapters up).
 `
 
-// Hooks are what the command needs from the operating system.
+// Hooks are what the command needs from the operating system and the agent.
 type Hooks struct {
-	// PolicyChanged runs after the policy was changed (the early firewall lock follows "isolate").
-	PolicyChanged func(Policy) error
+	// Current is the policy of the last verified configuration from the platform; found is false
+	// when there is none yet.
+	Current func() (policy Policy, found bool, err error)
 	// ReleaseIsolation lifts the isolation on this machine.
 	ReleaseIsolation func() error
 }
 
+// ErrSetInPlatform is the answer to a command that tried to change the actions on the machine.
+var ErrSetInPlatform = errors.New("which actions the platform may order is set in the platform, under Response in the agent's settings; it cannot be set on the machine")
+
 // RunCLI runs `muninnward-agent actions ...`. mode is the agent's mode (prod or dev).
-func RunCLI(dir, mode string, args []string, out io.Writer, hooks Hooks) error {
+func RunCLI(mode string, args []string, out io.Writer, hooks Hooks) error {
 	if len(args) == 0 {
 		args = []string{"status"}
 	}
 	switch args[0] {
 	case "status":
-		return printStatus(dir, mode, out)
+		return printStatus(mode, out, hooks)
 	case "allow", "deny":
-		if len(args) != 2 {
-			return errors.New("name the actions, for example: actions " + args[0] + " block_ip,kill_session")
-		}
-		names, err := ParsePermissions(args[1])
-		if err != nil {
-			return err
-		}
-		policy, err := LoadPolicy(dir)
-		if err != nil && !errors.Is(err, ErrInsecurePolicy) {
-			// A damaged file is replaced by what the administrator now says.
-			policy = Policy{}
-		}
-		if args[0] == "allow" {
-			policy.Allowed = append(policy.Allowed, names...)
-		} else {
-			policy.Allowed = slices.DeleteFunc(policy.Allowed, func(name string) bool { return slices.Contains(names, name) })
-		}
-		slices.Sort(policy.Allowed)
-		policy.Allowed = slices.Compact(policy.Allowed)
-		if err := SavePolicy(dir, policy); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Allowed now: %s\n", listOrNone(policy.Allowed))
-		if hooks.PolicyChanged != nil {
-			if err := hooks.PolicyChanged(policy); err != nil {
-				return fmt.Errorf("the setting was saved, but the machine could not be prepared: %w", err)
-			}
-		}
-		if mode == identity.ModeDev {
-			fmt.Fprintln(out, "This agent is in dev mode: it never carries out an action. Install it in prod mode to use them.")
-		}
-		return nil
+		return ErrSetInPlatform
 	case "release-isolation":
 		if hooks.ReleaseIsolation == nil {
 			return errors.New("this machine cannot be isolated")
@@ -83,17 +50,23 @@ func RunCLI(dir, mode string, args []string, out io.Writer, hooks Hooks) error {
 		fmt.Fprintln(out, "The isolation is lifted: the firewall lock is removed and the network adapters are brought up.")
 		return nil
 	default:
-		return fmt.Errorf("unknown actions command %q: use status, allow, deny or release-isolation", args[0])
+		return fmt.Errorf("unknown actions command %q: use status or release-isolation", args[0])
 	}
 }
 
-func printStatus(dir, mode string, out io.Writer) error {
-	policy, err := LoadPolicy(dir)
-	if err != nil {
-		fmt.Fprintf(out, "Actions: none allowed (%v)\n", err)
-		return nil
+func printStatus(mode string, out io.Writer, hooks Hooks) error {
+	policy := AllowAll()
+	if hooks.Current != nil {
+		current, found, err := hooks.Current()
+		if err != nil {
+			fmt.Fprintf(out, "The configuration from the platform cannot be read (%v): every action is allowed until a verified one arrives.\n", err)
+		} else if found {
+			policy = current
+		} else {
+			fmt.Fprintln(out, "No configuration from the platform yet: every action is allowed until one arrives.")
+		}
 	}
-	fmt.Fprintf(out, "Actions the platform may order: %s\n", listOrNone(policy.Allowed))
+	fmt.Fprintf(out, "Actions the platform may order (set in the platform): %s\n", listOrNone(policy.Allowed))
 	if mode == identity.ModeDev {
 		fmt.Fprintln(out, "This agent is in dev mode: it never carries out an action.")
 	}

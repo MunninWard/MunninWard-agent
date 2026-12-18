@@ -56,6 +56,8 @@ type fakeGateway struct {
 	afterAuth func(ctx context.Context, conn *websocket.Conn)
 	// respond answers frames from the agent (e.g. logs.batch) while the test runs.
 	respond func(ctx context.Context, conn *websocket.Conn, frame protocol.Envelope)
+	// responseJSON is added to the configuration the gateway sends, such as `,"response":{"allowed":["block_ip"],"checkinMinutes":0}`.
+	responseJSON string
 
 	// signed makes the gateway sign every frame (0.5.10): the hello, what it sends, and it requires the agent's
 	// frames to be signed. signedFrom: the number of the first connection that is signed (1: all; 0 counts as 1).
@@ -186,7 +188,7 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.authenticated++
 	g.mu.Unlock()
 	g.write(ctx, conn, "auth.ok", protocol.AuthOK{AgentID: g.agentID, HeartbeatIntervalSec: 30, ConfigVersion: 2, Features: g.features})
-	raw := json.RawMessage(`{"schemaVersion":1,"reporting":{"metricsIntervalSec":60,"heartbeatIntervalSec":30},"monitoring":{"cpu":{"enabled":true,"threshold":75,"durationSec":60,"cooldownSec":900}}}`)
+	raw := json.RawMessage(`{"schemaVersion":1,"reporting":{"metricsIntervalSec":60,"heartbeatIntervalSec":30},"monitoring":{"cpu":{"enabled":true,"threshold":75,"durationSec":60,"cooldownSec":900}}` + g.responseJSON + `}`)
 	text, _ := protocol.ConfigSignaturePayload(g.agentID, 2, raw)
 	g.write(ctx, conn, "config", protocol.ConfigMessage{Version: 2, Config: raw, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(g.signKey, []byte(text)))})
 	go func() {

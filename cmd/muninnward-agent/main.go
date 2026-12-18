@@ -196,24 +196,24 @@ func main() {
 	}
 }
 
-// actions is `muninnward-agent actions ...`: what this machine allows the platform to order. It
-// runs on the machine as its administrator; the platform has no way to do it.
+// actions is `muninnward-agent actions ...`: which orders the platform may give this machine (set in the
+// platform, so `status` only shows it) and lifting an isolation from the machine itself.
 func actions(plat platform.Platform, store identity.Store, args []string) error {
 	mode := identity.ModeProd
-	if _, state, err := store.Load(); err == nil && state.Mode != "" {
-		mode = state.Mode
+	var state identity.State
+	loaded := false
+	if _, saved, err := store.Load(); err == nil {
+		state, loaded = saved, true
+		if saved.Mode != "" {
+			mode = saved.Mode
+		}
 	}
 	hooks := response.Hooks{
-		// The firewall lock of an isolated machine has to be back before the network is up at boot.
-		PolicyChanged: func(policy response.Policy) error {
-			locker, ok := plat.(platform.EarlyLocker)
-			if !ok {
-				return nil
+		Current: func() (response.Policy, bool, error) {
+			if !loaded {
+				return response.Policy{}, false, nil
 			}
-			if policy.Allows(response.PermIsolate) {
-				return locker.InstallEarlyLock(executablePath())
-			}
-			return locker.RemoveEarlyLock()
+			return agent.CachedPolicy(store, state)
 		},
 		ReleaseIsolation: func() error {
 			controller, err := isolationController(plat, store)
@@ -223,7 +223,7 @@ func actions(plat platform.Platform, store identity.Store, args []string) error 
 			return controller.Release(context.Background())
 		},
 	}
-	return response.RunCLI(store.Dir, mode, args, os.Stdout, hooks)
+	return response.RunCLI(mode, args, os.Stdout, hooks)
 }
 
 // isolationController gives access to the isolation of this machine from the command line.

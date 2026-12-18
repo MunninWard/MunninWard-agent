@@ -105,7 +105,7 @@ func (n *network) set(ctx context.Context, adapters []string, state string) erro
 	return nil
 }
 
-// EarlyLock is installed by `actions allow isolate`: a unit that puts the firewall lock back
+// InstallEarlyLock is called by the agent while the platform allows isolation: a unit that puts the firewall lock back
 // before the network comes up. The unit does nothing on a machine that is not isolated.
 func (p *Platform) InstallEarlyLock(binary string) error {
 	if p.root != "" {
@@ -124,7 +124,7 @@ func (p *Platform) InstallEarlyLock(binary string) error {
 	return systemctl("enable", earlyUnit)
 }
 
-// RemoveEarlyLock takes the unit away again (`actions deny isolate`).
+// RemoveEarlyLock takes the unit away again (the platform no longer allows isolation, or the agent is removed).
 func (p *Platform) RemoveEarlyLock() error {
 	if p.root != "" {
 		return nil

@@ -119,8 +119,14 @@ type Agent struct {
 	// modeForActions replaces the agent's mode for the checks before an order; only tests set it
 	// (a test gateway is not encrypted, which a prod agent would not connect to).
 	modeForActions func() string
+	// policyOverride replaces the policy of the configuration; only tests set it (the first heartbeat is
+	// sent before the test gateway's configuration has been applied).
+	policyOverride func() response.Policy
 	// orders counts the orders being handled.
 	orders atomic.Int32
+	// earlyLockMu/earlyLock: whether the firewall lock that comes back at boot is installed (0: not looked at yet).
+	earlyLockMu sync.Mutex
+	earlyLock   earlyLockState
 	// stopRecorded: the event that says why the agent stops was written (once).
 	stopRecorded atomic.Bool
 	// running counts the Run calls under way: a stopping agent still writes its last events, so
@@ -212,6 +218,7 @@ func (a *Agent) Run(parent context.Context) error {
 	a.hashBinary()
 	a.setupResponse()
 	a.setupIsolation(ctx)
+	a.syncEarlyLock()
 	// A key from an older version is encrypted once no older version can come back (see
 	// protectKey); while a new version waits for its confirmation that is not yet so.
 	if !a.Update.Pending {
@@ -316,6 +323,11 @@ func (a *Agent) applyConfig(signed config.Signed) error {
 		return fmt.Errorf("configuration %d (in use: %d): %w", signed.Version, current, ErrConfigRollback)
 	}
 	a.setConfig(cfg, signed.Version)
+	// Which orders are accepted may have changed: the boot-time firewall lock follows "isolate".
+	go func() {
+		defer logging.Recover("sync the early lock")
+		a.syncEarlyLock()
+	}()
 	if encoded, err := json.Marshal(signed); err == nil {
 		if err := a.Store.WriteFile(configCacheFile, encoded); err != nil {
 			a.Logger.Warn("could not cache configuration", "err", err)
