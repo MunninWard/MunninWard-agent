@@ -16,7 +16,7 @@ import (
 func lockedFiles() []string {
 	files := []string{PlistPath, GuardPlistPath}
 	// The relay's daemon and the core's sandbox of a split agent are as much the agent's as the core's job is.
-	for _, extra := range []string{RelayPlistPath, filepath.Join(stateDirOf(), CoreProfileName)} {
+	for _, extra := range []string{RelayPlistPath, LogTapPlistPath, filepath.Join(stateDirOf(), CoreProfileName)} {
 		if _, err := os.Stat(extra); err == nil {
 			files = append(files, extra)
 		}

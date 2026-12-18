@@ -47,7 +47,7 @@ func parseRunOptions(args []string) (runOptions, error) {
 		opts.relayUID = uid
 	}
 	switch opts.role {
-	case "", "core", "relay":
+	case "", "core", "relay", "logtap":
 	default:
 		return opts, fmt.Errorf("unknown role %q (core, relay or nothing)", opts.role)
 	}

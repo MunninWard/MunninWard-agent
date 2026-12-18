@@ -43,6 +43,7 @@ func (p *Platform) InstallService(binary string) error {
 	// Reinstall: unload the old definition first (fails harmlessly when it is not loaded).
 	_ = exec.Command("launchctl", "bootout", "system/"+Label).Run()
 	_ = exec.Command("launchctl", "bootout", "system/"+RelayLabel).Run()
+	_ = exec.Command("launchctl", "bootout", "system/"+LogTapLabel).Run()
 	for _, args := range [][]string{
 		{"bootstrap", "system", PlistPath},
 		{"enable", "system/" + Label},
@@ -53,6 +54,9 @@ func (p *Platform) InstallService(binary string) error {
 		}
 	}
 	if split {
+		if err := p.startLogTap(); err != nil {
+			return fmt.Errorf("start the log helper: %w", err)
+		}
 		if err := p.StartRelay(); err != nil {
 			return fmt.Errorf("start the relay: %w", err)
 		}

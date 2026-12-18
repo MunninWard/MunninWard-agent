@@ -327,8 +327,16 @@ func (s Store) Purge() error {
 	if !strings.Contains(strings.ToLower(filepath.Base(dir)), "muninnward") && !strings.EqualFold(filepath.Base(filepath.Dir(dir)), "muninnward") {
 		return nil
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("remove the state directory: %w", err)
+	// A service that was just stopped may still be writing its last file (why it stopped): the directory is tried again a few times.
+	var removeErr error
+	for attempt := 0; attempt < 8; attempt++ {
+		if removeErr = os.RemoveAll(dir); removeErr == nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if removeErr != nil {
+		return fmt.Errorf("remove the state directory: %w", removeErr)
 	}
 	// The vendor directory above it goes too when nothing else is in it.
 	if parent := filepath.Dir(dir); strings.EqualFold(filepath.Base(parent), "muninnward") {

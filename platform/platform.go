@@ -59,6 +59,11 @@ type RelayRunner interface {
 	RunRelayAsService(run func(ctx context.Context, logs io.Writer) error) (bool, error)
 }
 
+// LogTapRunner is implemented where the split agent needs a helper outside the core's sandbox to read the system log (macOS).
+type LogTapRunner interface {
+	RunLogTap(ctx context.Context) error
+}
+
 // StateSecurer restricts the state directory before the key is written to it (Windows ACLs;
 // Unix uses file modes).
 type StateSecurer interface {

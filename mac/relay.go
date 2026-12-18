@@ -52,6 +52,19 @@ func (p *Platform) RelayState() (guard.ServiceState, error) {
 	return state, nil
 }
 
+// startLogTap starts the log helper's daemon.
+func (p *Platform) startLogTap() error {
+	if _, err := launchctl("print", "system/"+LogTapLabel); err != nil {
+		if out, err := launchctl("bootstrap", "system", LogTapPlistPath); err != nil {
+			return fmt.Errorf("launchctl bootstrap: %w: %s", err, strings.TrimSpace(out))
+		}
+	}
+	if out, err := launchctl("kickstart", "system/"+LogTapLabel); err != nil {
+		return fmt.Errorf("launchctl kickstart: %w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
 // StartRelay starts the relay's daemon (the guard and the agent call it).
 func (p *Platform) StartRelay() error {
 	if out, err := launchctl("enable", "system/"+RelayLabel); err != nil {
@@ -103,6 +116,12 @@ func ensureRelayAccount() (int, error) {
 		case gid != uid:
 			return 0, fmt.Errorf("the account %s exists but has another group than its own", RelayUser)
 		}
+		// The group the daemon runs as has to be there too (a removal that could not take the account leaves it without one).
+		if dsclValue("/Groups/"+RelayUser, "PrimaryGroupID") != strconv.Itoa(uid) {
+			if err := createRelayGroup(uid); err != nil {
+				return 0, err
+			}
+		}
 		return uid, nil
 	}
 	users, err := dscl("-list", "/Users", "UniqueID")
@@ -120,11 +139,10 @@ func ensureRelayAccount() (int, error) {
 		return 0, errors.New("there is no free number for the relay's account")
 	}
 	number := strconv.Itoa(id)
+	if err := createRelayGroup(id); err != nil {
+		return 0, err
+	}
 	steps := [][]string{
-		{"-create", "/Groups/" + RelayUser},
-		{"-create", "/Groups/" + RelayUser, "PrimaryGroupID", number},
-		{"-create", "/Groups/" + RelayUser, "RealName", RelayComment},
-		{"-create", "/Groups/" + RelayUser, "Password", "*"},
 		{"-create", record},
 		{"-create", record, "UniqueID", number},
 		{"-create", record, "PrimaryGroupID", number},
@@ -142,6 +160,22 @@ func ensureRelayAccount() (int, error) {
 	return id, nil
 }
 
+// createRelayGroup makes the relay's group (it has the same number as the account).
+func createRelayGroup(id int) error {
+	number := strconv.Itoa(id)
+	for _, step := range [][]string{
+		{"-create", "/Groups/" + RelayUser},
+		{"-create", "/Groups/" + RelayUser, "PrimaryGroupID", number},
+		{"-create", "/Groups/" + RelayUser, "RealName", RelayComment},
+		{"-create", "/Groups/" + RelayUser, "Password", "*"},
+	} {
+		if out, err := dscl(step...); err != nil {
+			return fmt.Errorf("create the group %s (dscl %v): %w: %s", RelayUser, step, err, strings.TrimSpace(out))
+		}
+	}
+	return nil
+}
+
 // installRelay writes the core's sandbox, makes the relay's account and daemon and starts it. The core's own daemon is
 // written by the caller with the sandbox this puts in place.
 func (p *Platform) installRelay(binary string) error {
@@ -152,11 +186,25 @@ func (p *Platform) installRelay(binary string) error {
 	if err != nil {
 		return err
 	}
+	// launchd opens the log as the relay's account, which cannot make a file in the (root's) log directory: it is made here.
+	if err := os.MkdirAll(LogDir, 0o755); err != nil {
+		return fmt.Errorf("create the log directory: %w", err)
+	}
+	logPath := filepath.Join(LogDir, "relay.log")
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		return fmt.Errorf("create the relay's log: %w", err)
+	}
+	if err := os.Chown(logPath, uid, uid); err != nil {
+		return fmt.Errorf("give the relay's log to the relay: %w", err)
+	}
 	if err := os.WriteFile(p.profilePath(), []byte(CoreSandboxProfile()), 0o644); err != nil {
 		return fmt.Errorf("write the core's sandbox: %w", err)
 	}
 	if err := os.WriteFile(RelayPlistPath, []byte(RelayPlist(binary)), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", RelayPlistPath, err)
+	}
+	if err := os.WriteFile(LogTapPlistPath, []byte(LogTapPlist(binary)), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", LogTapPlistPath, err)
 	}
 	if err := os.WriteFile(filepath.Join(p.stateDir, splitMarker), []byte(strconv.Itoa(uid)+"\n"), 0o600); err != nil {
 		return fmt.Errorf("write the split marker: %w", err)
@@ -178,16 +226,23 @@ func (p *Platform) relayID() (int, error) {
 // uninstallRelay removes the relay's daemon, its sandbox and its account (only when it is ours).
 func (p *Platform) uninstallRelay() error {
 	_, _ = launchctl("bootout", "system/"+RelayLabel)
+	_, _ = launchctl("bootout", "system/"+LogTapLabel)
 	if err := os.Remove(RelayPlistPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove %s: %w", RelayPlistPath, err)
 	}
+	if err := os.Remove(LogTapPlistPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", LogTapPlistPath, err)
+	}
+	_ = os.RemoveAll(filepath.Dir(LogTapSocket))
 	_ = os.Remove(p.profilePath())
 	_ = os.Remove(filepath.Join(p.stateDir, splitMarker))
+	// macOS can refuse to remove an account from a session without a person at the machine (a permission error even for root).
+	// The account is then left, harmless (no shell, no password, hidden), and the next installation uses it again; its group stays
+	// with it.
 	if dsclValue("/Users/"+RelayUser, "RealName") == RelayComment {
-		_, _ = dscl("-delete", "/Users/"+RelayUser)
-	}
-	if dsclValue("/Groups/"+RelayUser, "RealName") == RelayComment {
-		_, _ = dscl("-delete", "/Groups/"+RelayUser)
+		if _, err := dscl("-delete", "/Users/"+RelayUser); err == nil && dsclValue("/Groups/"+RelayUser, "RealName") == RelayComment {
+			_, _ = dscl("-delete", "/Groups/"+RelayUser)
+		}
 	}
 	_ = os.RemoveAll(filepath.Dir(CoreSocket))
 	return nil

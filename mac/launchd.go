@@ -87,6 +87,12 @@ const (
 	CoreSocket = "/var/run/muninnward/core.sock"
 	// SandboxExec runs the core in its sandbox.
 	SandboxExec = "/usr/bin/sandbox-exec"
+	// LogTapLabel is the log helper's launchd job: it runs /usr/bin/log for the core, which is sandboxed and so cannot.
+	LogTapLabel = "se.muninnward.logtap"
+	// LogTapPlistPath is where the log helper's daemon definition is installed.
+	LogTapPlistPath = "/Library/LaunchDaemons/" + LogTapLabel + ".plist"
+	// LogTapSocket is where the log helper listens (root only).
+	LogTapSocket = "/var/run/muninnward-logtap/tap.sock"
 	// CoreProfileName is the sandbox profile's file in the state directory.
 	CoreProfileName = "core.sb"
 	splitMarker     = "split"
@@ -117,6 +123,11 @@ func SplitCorePlist(binary, stateDir, profile string, uid, gid int) string {
 // RelayPlist renders the relay's daemon: its own account, no state, the socket and nothing else.
 func RelayPlist(binary string) string {
 	return renderPlist(RelayLabel, RelayUser, "relay.log", []string{binary, "run", "--role", "relay", "--socket", CoreSocket}, "")
+}
+
+// LogTapPlist renders the log helper's daemon: root, outside the core's sandbox, with nothing but its socket.
+func LogTapPlist(binary string) string {
+	return renderPlist(LogTapLabel, "", "logtap.log", []string{binary, "run", "--role", "logtap"}, "")
 }
 
 // freeAccountID picks the first number from 300 to 399 that no user and no group has, so that the relay's account and

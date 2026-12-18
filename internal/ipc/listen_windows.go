@@ -25,7 +25,7 @@ var ErrUnsupported = errors.New("ipc: the local channel is not available here")
 
 // ExpectedService is the service the relay expects to be at the other end of the pipe (the core). The relay finds out which
 // process runs it from the service manager and takes the pipe from no other.
-var ExpectedService = "MuninnWardAgent"
+var ExpectedService = "muninnward-agent"
 
 // Peer is who is at the other end of the pipe, as the operating system says.
 type Peer struct {

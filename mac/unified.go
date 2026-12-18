@@ -26,6 +26,8 @@ type unifiedSource struct {
 	predicate   string
 	minSeverity string
 	state       *logs.StateStore
+	// viaHelper is set on the split agent: its core runs in a sandbox that /usr/bin/log refuses, so the log helper runs it.
+	viaHelper bool
 
 	mu       sync.Mutex
 	position unifiedPosition
@@ -47,14 +49,8 @@ func (u *unifiedSource) Run(ctx context.Context, emit func(logs.Event)) error {
 	u.position = saved
 	u.mu.Unlock()
 
-	stream := exec.CommandContext(ctx, "/usr/bin/log", streamArgs(u.predicate, u.minSeverity)...)
-	stdout, err := stream.StdoutPipe()
+	stdout, wait, err := u.open(ctx, logTapRequest{Op: "stream", Predicate: u.predicate, MinSeverity: u.minSeverity})
 	if err != nil {
-		return fmt.Errorf("log stream output: %w", err)
-	}
-	var stderr strings.Builder
-	stream.Stderr = &limitedWriter{b: &stderr}
-	if err := stream.Start(); err != nil {
 		return fmt.Errorf("start log stream: %w", err)
 	}
 	lines := make(chan []byte, 1024)
@@ -78,18 +74,18 @@ func (u *unifiedSource) Run(ctx context.Context, emit func(logs.Event)) error {
 		select {
 		case <-ctx.Done():
 			u.savePosition()
-			_ = stream.Wait() // killed by the context: its error says nothing
+			_ = wait() // killed by the context: its error says nothing
 			return nil
 		case <-save.C:
 			u.savePosition()
 		case line, ok := <-lines:
 			if !ok {
 				u.savePosition()
-				err := stream.Wait()
+				err := wait()
 				if ctx.Err() != nil {
 					return nil
 				}
-				return fmt.Errorf("log stream stopped: %v %s", err, stderr.String())
+				return fmt.Errorf("log stream stopped: %v", err)
 			}
 			u.handle(line, emit)
 		}
@@ -98,14 +94,8 @@ func (u *unifiedSource) Run(ctx context.Context, emit func(logs.Event)) error {
 
 // fillGap reads entries logged since start with `log show`.
 func (u *unifiedSource) fillGap(ctx context.Context, start time.Time, emit func(logs.Event)) error {
-	show := exec.CommandContext(ctx, "/usr/bin/log", showArgs(u.predicate, u.minSeverity, start)...)
-	stdout, err := show.StdoutPipe()
+	stdout, wait, err := u.open(ctx, logTapRequest{Op: "show", Predicate: u.predicate, MinSeverity: u.minSeverity, Start: start.Format(time.RFC3339Nano)})
 	if err != nil {
-		return fmt.Errorf("log show output: %w", err)
-	}
-	var stderr strings.Builder
-	show.Stderr = &limitedWriter{b: &stderr}
-	if err := show.Start(); err != nil {
 		return fmt.Errorf("start log show: %w", err)
 	}
 	scanner := bufio.NewScanner(stdout)
@@ -113,10 +103,39 @@ func (u *unifiedSource) fillGap(ctx context.Context, start time.Time, emit func(
 	for scanner.Scan() {
 		u.handle(scanner.Bytes(), emit)
 	}
-	if err := show.Wait(); err != nil {
-		return fmt.Errorf("%v %s", err, stderr.String())
+	return wait()
+}
+
+// open runs `log` (or has the log helper run it) and returns what it prints and a function that waits for it to end. The
+// request is checked the same way in both cases.
+func (u *unifiedSource) open(ctx context.Context, request logTapRequest) (io.Reader, func() error, error) {
+	if u.viaHelper {
+		conn, err := openLogTap(ctx, request)
+		if err != nil {
+			return nil, nil, err
+		}
+		return conn, func() error { return conn.Close() }, nil
 	}
-	return nil
+	args, err := request.args(time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	command := exec.CommandContext(ctx, "/usr/bin/log", args...)
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return nil, nil, fmt.Errorf("log output: %w", err)
+	}
+	var stderr strings.Builder
+	command.Stderr = &limitedWriter{b: &stderr}
+	if err := command.Start(); err != nil {
+		return nil, nil, err
+	}
+	return stdout, func() error {
+		if err := command.Wait(); err != nil {
+			return fmt.Errorf("%w %s", err, stderr.String())
+		}
+		return nil
+	}, nil
 }
 
 func (u *unifiedSource) handle(line []byte, emit func(logs.Event)) {

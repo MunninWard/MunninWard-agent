@@ -78,6 +78,12 @@ func Listen(path string, opts ListenOptions) (*Listener, error) {
 				return fail(fmt.Errorf("ipc: set the owner of %s: %w", target, err))
 			}
 		}
+		// The group has to be able to walk into the directory (the process's umask may have taken that away).
+		if opts.GID >= 0 {
+			if err := os.Chmod(dir, 0o750); err != nil {
+				return fail(fmt.Errorf("ipc: set the mode of %s: %w", dir, err))
+			}
+		}
 	}
 	return &Listener{raw: raw, path: path, allow: opts.Allow}, nil
 }

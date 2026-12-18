@@ -61,7 +61,7 @@ func (p *Platform) HostInfo() map[string]any {
 func (p *Platform) LogSource(spec config.LogSource, minSeverity string, state *logs.StateStore) (logs.Source, error) {
 	switch spec.Type {
 	case "macos_unified":
-		return &unifiedSource{predicate: spec.Target, minSeverity: minSeverity, state: state}, nil
+		return &unifiedSource{predicate: spec.Target, minSeverity: minSeverity, state: state, viaHelper: p.Split()}, nil
 	case "file":
 		if spec.Target == "" {
 			return nil, platform.ErrNotSupported

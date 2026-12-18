@@ -105,6 +105,15 @@ func main() {
 			err = optsErr
 			break
 		}
+		if opts.role == "logtap" {
+			runner, ok := plat.(platform.LogTapRunner)
+			if !ok {
+				err = errors.New("the log helper is only for macOS")
+				break
+			}
+			err = runner.RunLogTap(ctx)
+			break
+		}
 		if opts.role == "relay" {
 			// On Windows the service manager starts the relay too.
 			if runner, ok := plat.(platform.RelayRunner); ok {
