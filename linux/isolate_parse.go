@@ -30,6 +30,16 @@ const isolationTable = "muninnward_isolation"
 // -300) and drop what they do not accept; anything the machine's own firewall drops stays
 // dropped. The table is rebuilt in one step, so it is never open in between.
 func isolationRules(gateway []netip.Addr, port int) string {
+	return isolationRulesFor(gateway, port, -1)
+}
+
+// isolationRulesFor is isolationRules where, when relayUID is not negative, only the relay's account may open the
+// connection to the platform: the machine is cut off, and the one way out is the one that carries signed frames only.
+func isolationRulesFor(gateway []netip.Addr, port int, relayUID int) string {
+	owner := ""
+	if relayUID >= 0 {
+		owner = fmt.Sprintf(" meta skuid %d", relayUID)
+	}
 	var v4, v6 []string
 	for _, addr := range gateway {
 		addr = addr.Unmap()
@@ -54,12 +64,12 @@ func isolationRules(gateway []netip.Addr, port int) string {
 	fmt.Fprintf(&b, "add rule %s input icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n", t)
 	if len(v4) > 0 {
 		set := strings.Join(v4, ", ")
-		fmt.Fprintf(&b, "add rule %s output ip daddr { %s } tcp dport %d accept\n", t, set, port)
+		fmt.Fprintf(&b, "add rule %s output ip daddr { %s } tcp dport %d%s accept\n", t, set, port, owner)
 		fmt.Fprintf(&b, "add rule %s input ct state established,related ip saddr { %s } accept\n", t, set)
 	}
 	if len(v6) > 0 {
 		set := strings.Join(v6, ", ")
-		fmt.Fprintf(&b, "add rule %s output ip6 daddr { %s } tcp dport %d accept\n", t, set, port)
+		fmt.Fprintf(&b, "add rule %s output ip6 daddr { %s } tcp dport %d%s accept\n", t, set, port, owner)
 		fmt.Fprintf(&b, "add rule %s input ct state established,related ip6 saddr { %s } accept\n", t, set)
 	}
 	return b.String()

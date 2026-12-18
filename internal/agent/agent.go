@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -73,6 +74,10 @@ type Agent struct {
 	RequireSigned bool
 	// Fetcher downloads updates for an agent that has no network of its own (the core of the split agent).
 	Fetcher update.Fetcher
+	// Resolver looks names up for an agent that has no network of its own (the core of the split agent).
+	Resolver interface {
+		Resolve(ctx context.Context, host string) ([]netip.Addr, error)
+	}
 
 	key ed25519.PrivateKey
 	// nextKey is a rotated key the platform may already have switched to (crash during rotation).

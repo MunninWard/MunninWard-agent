@@ -123,6 +123,12 @@ func serve(ctx context.Context, cfg Config, core *ipc.Conn) error {
 				return err
 			}
 			go fetch(ctx, cfg.Logger, core, gen, request)
+		case ipc.KindResolve:
+			var request ipc.ResolveRequest
+			if err := ipc.Decode(body, &request); err != nil {
+				return err
+			}
+			go resolve(ctx, cfg.Logger, core, gen, request)
 		case ipc.KindRestart:
 			// The core is another version than this relay: end, and the service manager starts the right one.
 			return ErrRestart

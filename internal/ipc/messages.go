@@ -32,6 +32,17 @@ type FetchRequest struct {
 	MaxBytes int64 `json:"maxBytes"`
 }
 
+// ResolveRequest asks the relay to look a host name up: the core has no network, and not even a name server to ask.
+type ResolveRequest struct {
+	Host string `json:"host"`
+}
+
+// Resolved is the relay's answer. What it says is not trusted: the core looks at every address before it uses one.
+type Resolved struct {
+	Addrs []string `json:"addrs,omitempty"`
+	Error string   `json:"error,omitempty"`
+}
+
 // FetchChunk is the size of a part of a download (well below MaxBody).
 const FetchChunk = 1 << 20
 

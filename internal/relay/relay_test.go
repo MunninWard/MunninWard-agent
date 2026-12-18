@@ -214,7 +214,15 @@ func TestARelayThatBreaksTheProtocolIsCutOff(t *testing.T) {
 	bad(ipc.KindFrame, nil)                              // a frame without a connection is dropped
 	bad(ipc.KindOpenFailed, []byte(`{"error":"x","zz"`)) // truncated
 
-	// The server is still there for a good relay.
+	// The server is still there for a good relay. (It has dealt with the bad ones first: one that is late would replace it.)
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		server.mu.Lock()
+		idle := server.current == nil
+		server.mu.Unlock()
+		if idle {
+			break
+		}
+	}
 	go func() {
 		_ = Run(ctx, Config{SocketPath: path, CoreUID: os.Geteuid(), Version: "x", Logger: quiet()})
 	}()

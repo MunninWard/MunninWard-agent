@@ -44,11 +44,17 @@ func ensurePF(ctx context.Context, run response.RunFunc) error {
 
 // Network is the machine's network for the isolation: pf and the network adapters.
 func (p *Platform) Network() isolation.Network {
-	return &network{run: response.ExecRun(systemEnv)}
+	relay := ""
+	if p.Split() {
+		relay = RelayUser
+	}
+	return &network{run: response.ExecRun(systemEnv), relay: relay}
 }
 
 type network struct {
 	run response.RunFunc
+	// relay is the relay's account when the agent runs split ("": the whole agent).
+	relay string
 }
 
 func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) error {
@@ -58,7 +64,7 @@ func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) erro
 	if err := ensurePF(ctx, n.run); err != nil {
 		return err
 	}
-	if _, err := n.run(ctx, isolationRules(gateway, port), pfctl, "-a", isolationAnchor, "-f", "-"); err != nil {
+	if _, err := n.run(ctx, isolationRulesFor(gateway, port, n.relay), pfctl, "-a", isolationAnchor, "-f", "-"); err != nil {
 		return errors.New("the firewall could not be locked")
 	}
 	// Connections that were allowed before the lock would otherwise live on.

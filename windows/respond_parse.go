@@ -72,15 +72,25 @@ const (
 // state), and last the policy that blocks everything else. Windows keeps the firewall across
 // restarts, so no early unit is needed.
 func isolationRules(gateway []netip.Addr, port int) [][]string {
+	return isolationRulesFor(gateway, port, "")
+}
+
+// isolationRulesFor is isolationRules where, when relay is set, only that service may open the connection to the platform.
+func isolationRulesFor(gateway []netip.Addr, port int, relay string) [][]string {
 	var remote []string
 	for _, addr := range gateway {
 		remote = append(remote, addr.Unmap().String())
 	}
+	allowOut := []string{"advfirewall", "firewall", "add", "rule", "name=" + isolationRuleOut, "dir=out", "action=allow",
+		"protocol=TCP", "remoteip=" + strings.Join(remote, ","), "remoteport=" + strconv.Itoa(port), "profile=any", "enable=yes"}
+	if relay != "" {
+		// Only the relay's service: the connection to the platform is the relay's, and nothing else on the machine may use it.
+		allowOut = append(allowOut, "service="+relay)
+	}
 	return [][]string{
 		{"advfirewall", "set", "allprofiles", "state", "on"},
 		{"advfirewall", "firewall", "set", "rule", "name=all", "new", "enable=no"},
-		{"advfirewall", "firewall", "add", "rule", "name=" + isolationRuleOut, "dir=out", "action=allow",
-			"protocol=TCP", "remoteip=" + strings.Join(remote, ","), "remoteport=" + strconv.Itoa(port), "profile=any", "enable=yes"},
+		allowOut,
 		{"advfirewall", "firewall", "add", "rule", "name=" + isolationRuleDHCP, "dir=out", "action=allow",
 			"protocol=UDP", "localport=68", "remoteport=67", "profile=any", "enable=yes"},
 		{"advfirewall", "firewall", "add", "rule", "name=" + isolationRuleDHCI, "dir=in", "action=allow",

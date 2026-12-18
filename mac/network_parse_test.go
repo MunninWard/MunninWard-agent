@@ -34,3 +34,13 @@ func TestReadingWiFiDevicesAndTheGateway(t *testing.T) {
 		t.Fatalf("gateway: %v", got)
 	}
 }
+
+func TestOnlyTheRelayMayOpenTheConnectionOnASplitAgent(t *testing.T) {
+	gateway := []netip.Addr{netip.MustParseAddr("203.0.113.9")}
+	if rules := isolationRulesFor(gateway, 443, "_muninnward"); !strings.Contains(rules, "port 443 user _muninnward flags any keep state") {
+		t.Fatalf("the connection is not tied to the relay's account:\n%s", rules)
+	}
+	if isolationRulesFor(gateway, 443, "") != isolationRules(gateway, 443) {
+		t.Fatal("the whole agent's rules changed")
+	}
+}

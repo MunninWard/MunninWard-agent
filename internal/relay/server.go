@@ -49,6 +49,8 @@ type relayConn struct {
 	nextGen atomic.Uint32
 	// fetches are the downloads under way, by number.
 	fetches map[uint32]*download
+	// resolves are the name lookups under way, by number.
+	resolves map[uint32]chan ipc.Resolved
 }
 
 // Serve accepts relays until the listener is closed. A new relay replaces the old one (the old one has died or is being replaced).
@@ -111,7 +113,7 @@ func (s *Server) serveRelay(ctx context.Context, conn *ipc.Conn, peer ipc.Peer) 
 		_ = conn.Close()
 		return
 	}
-	rc := &relayConn{conn: conn, fetches: map[uint32]*download{}}
+	rc := &relayConn{conn: conn, fetches: map[uint32]*download{}, resolves: map[uint32]chan ipc.Resolved{}}
 	s.replace(rc)
 	s.Logger.Info("the relay connected", "pid", peer.PID, "version", hello.Version)
 	defer func() {
@@ -247,6 +249,8 @@ func (rc *relayConn) dispatch(ctx context.Context, kind ipc.Kind, gen uint32, bo
 	switch kind {
 	case ipc.KindFetchData, ipc.KindFetchDone, ipc.KindFetchFailed:
 		return rc.dispatchFetch(ctx, kind, gen, body)
+	case ipc.KindResolved:
+		return rc.dispatchResolved(gen, body)
 	}
 	sess := rc.current()
 	if sess == nil || gen != sess.gen {

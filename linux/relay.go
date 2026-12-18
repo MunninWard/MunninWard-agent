@@ -31,6 +31,23 @@ func (p *Platform) Split() bool {
 	return err == nil
 }
 
+// relayUIDForFirewall is the relay's account number on a split agent (-1 on a machine that does not run split, or when the
+// account cannot be found: the lock then lets the connection through for everybody, as before).
+func (p *Platform) relayUIDForFirewall() int {
+	if !p.Split() {
+		return -1
+	}
+	account, err := user.Lookup(RelayUser)
+	if err != nil {
+		return -1
+	}
+	uid, err := strconv.Atoi(account.Uid)
+	if err != nil || uid <= 0 {
+		return -1
+	}
+	return uid
+}
+
 // RelayState reports on the relay's service. Present is false on a machine that does not run split.
 func (p *Platform) RelayState() (guard.ServiceState, error) {
 	if !p.Split() {

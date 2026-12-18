@@ -23,13 +23,15 @@ func (p *Platform) Network() isolation.Network {
 	if p.root != "" {
 		return nil // a container that sees the host does not cut the host off
 	}
-	return &network{run: execRun, find: tool, sys: "/sys/class/net"}
+	return &network{run: execRun, find: tool, sys: "/sys/class/net", relayUID: p.relayUIDForFirewall()}
 }
 
 type network struct {
 	run  runFunc
 	find func(name string) (string, bool)
 	sys  string
+	// relayUID is the relay's account when the agent runs split (-1: the whole agent, which any process of root may do).
+	relayUID int
 }
 
 func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) error {
@@ -40,7 +42,7 @@ func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) erro
 	if port <= 0 || port > 65535 || len(gateway) == 0 {
 		return errors.New("the platform's address is not known")
 	}
-	_, err := n.run(ctx, isolationRules(gateway, port), nft, "-f", "-")
+	_, err := n.run(ctx, isolationRulesFor(gateway, port, n.relayUID), nft, "-f", "-")
 	return err
 }
 

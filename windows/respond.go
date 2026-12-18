@@ -27,7 +27,11 @@ func (p *Platform) Responder() response.Responder {
 
 // Network is the machine's network for the isolation: the Windows firewall and the adapters.
 func (p *Platform) Network() isolation.Network {
-	return &network{run: response.ExecRun(systemEnv()), system: systemDirectory(), dir: p.stateDir}
+	relay := ""
+	if p.Split() {
+		relay = RelayServiceName
+	}
+	return &network{run: response.ExecRun(systemEnv()), system: systemDirectory(), dir: p.stateDir, relay: relay}
 }
 
 func systemDirectory() string {
@@ -128,6 +132,8 @@ type network struct {
 	system string
 	// dir is the agent's state directory: the firewall as it was before an isolation is kept there.
 	dir string
+	// relay is the relay's service when the agent runs split ("": the whole agent).
+	relay string
 }
 
 // firewallBackup is the firewall as it was before the isolation.
@@ -165,7 +171,7 @@ func (n *network) Lock(ctx context.Context, gateway []netip.Addr, port int) erro
 	for _, command := range isolationRelease()[1:] {
 		_, _ = n.run(ctx, "", netsh, command...)
 	}
-	for _, command := range isolationRules(gateway, port) {
+	for _, command := range isolationRulesFor(gateway, port, n.relay) {
 		if _, err := n.run(ctx, "", netsh, command...); err != nil {
 			return err
 		}

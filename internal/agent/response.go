@@ -78,7 +78,13 @@ func (a *Agent) gatewayAddrs() []netip.Addr {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip", parsed.Hostname())
+	var found []netip.Addr
+	if a.Resolver != nil {
+		// The core has no name server: the relay looks the name up.
+		found, err = a.Resolver.Resolve(ctx, parsed.Hostname())
+	} else {
+		found, err = net.DefaultResolver.LookupNetIP(ctx, "ip", parsed.Hostname())
+	}
 	if err != nil {
 		return nil
 	}

@@ -34,6 +34,15 @@ func blockRules(target netip.Prefix) string {
 // port. Everything else is dropped. "flags any": the agent's connection exists already when the
 // lock is made, and it has to go on working so that the agent can answer the order.
 func isolationRules(gateway []netip.Addr, port int) string {
+	return isolationRulesFor(gateway, port, "")
+}
+
+// isolationRulesFor is isolationRules where, when relay is set, only that account may open the connection to the platform.
+func isolationRulesFor(gateway []netip.Addr, port int, relay string) string {
+	owner := ""
+	if relay != "" {
+		owner = " user " + relay
+	}
 	var rules strings.Builder
 	rules.WriteString("pass quick on lo0 all\n")
 	rules.WriteString("pass out quick inet proto udp from any port 68 to any port 67\n")
@@ -42,7 +51,7 @@ func isolationRules(gateway []netip.Addr, port int) string {
 	for _, addr := range gateway {
 		addr = addr.Unmap()
 		ipv6 = ipv6 || addr.Is6()
-		rules.WriteString("pass out quick proto tcp from any to " + addr.String() + " port " + strconv.Itoa(port) + " flags any keep state\n")
+		rules.WriteString("pass out quick proto tcp from any to " + addr.String() + " port " + strconv.Itoa(port) + owner + " flags any keep state\n")
 	}
 	if ipv6 {
 		rules.WriteString("pass quick inet6 proto icmp6 all\n")

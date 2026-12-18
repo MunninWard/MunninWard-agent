@@ -134,3 +134,38 @@ func TestARelayOfAnotherVersionIsToldToRestart(t *testing.T) {
 		t.Fatal("a relay of another version was not told to restart")
 	}
 }
+
+func TestTheRelayLooksANameUpForTheCore(t *testing.T) {
+	r := start(t, mine)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// "localhost" is the one name every test machine knows: it answers with this machine, which the core refuses to take as
+	// the platform's address, so the answer is empty and not an error.
+	addrs, err := r.server.Resolve(ctx, "localhost")
+	if err != nil || len(addrs) != 0 {
+		t.Fatalf("%v %v", addrs, err)
+	}
+	if _, err := r.server.Resolve(ctx, "no-such-host.invalid"); err == nil {
+		t.Fatal("a name that does not exist was found")
+	}
+}
+
+func TestOnlyAddressesAGatewayCanHaveAreTaken(t *testing.T) {
+	got := acceptableAddrs([]string{"198.51.100.20", "127.0.0.1", "::1", "0.0.0.0", "224.0.0.1", "169.254.1.1", "::ffff:203.0.113.9", "not an address", "2001:db8::20"})
+	want := []string{"198.51.100.20", "203.0.113.9", "2001:db8::20"}
+	if len(got) != len(want) {
+		t.Fatalf("%v", got)
+	}
+	for i := range want {
+		if got[i].String() != want[i] {
+			t.Fatalf("%v", got)
+		}
+	}
+	many := make([]string, 40)
+	for i := range many {
+		many[i] = "198.51.100." + string(rune('1'+i%9))
+	}
+	if len(acceptableAddrs(many)) > maxResolved {
+		t.Fatal("more addresses than the core takes")
+	}
+}

@@ -145,6 +145,7 @@ func main() {
 				whole.Connector = server
 				// The core has no network: the relay downloads updates for it, and the core checks them.
 				whole.Fetcher = server
+				whole.Resolver = server
 				// The core cannot see who is at the other end of the relay: only signed frames count.
 				whole.RequireSigned = true
 			}

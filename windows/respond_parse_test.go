@@ -104,3 +104,21 @@ Network Destination        Netmask          Gateway       Interface  Metric
 		t.Fatalf("gateways = %v", got)
 	}
 }
+
+func TestOnlyTheRelayServiceMayOpenTheConnectionOnASplitAgent(t *testing.T) {
+	gateway := []netip.Addr{netip.MustParseAddr("198.51.100.20")}
+	found := false
+	for _, command := range isolationRulesFor(gateway, 443, "muninnward-relay") {
+		if strings.Contains(strings.Join(command, " "), "remoteport=443") && strings.Contains(strings.Join(command, " "), "service=muninnward-relay") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the connection is not tied to the relay's service")
+	}
+	for _, command := range isolationRulesFor(gateway, 443, "") {
+		if strings.Contains(strings.Join(command, " "), "service=") {
+			t.Fatal("the whole agent's rules changed")
+		}
+	}
+}

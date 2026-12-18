@@ -26,6 +26,8 @@ const (
 	KindFetch Kind = 4
 	// KindRestart tells the relay it is not the version of the core: it ends, and the service manager starts the one that is.
 	KindRestart Kind = 5
+	// KindResolve asks the relay to look a host name up (body: ResolveRequest as JSON).
+	KindResolve Kind = 6
 )
 
 // Both ways.
@@ -50,12 +52,14 @@ const (
 	KindFetchDone Kind = 21
 	// KindFetchFailed says the download failed (body: Failure as JSON).
 	KindFetchFailed Kind = 22
+	// KindResolved answers a KindResolve (body: Resolved as JSON).
+	KindResolved Kind = 23
 )
 
 func (k Kind) valid() bool {
 	switch k {
 	case KindOpen, KindClose, KindFetch, KindRestart, KindFrame, KindHello, KindOpened, KindClosed, KindOpenFailed,
-		KindFetchData, KindFetchDone, KindFetchFailed:
+		KindFetchData, KindFetchDone, KindFetchFailed, KindResolve, KindResolved:
 		return true
 	}
 	return false

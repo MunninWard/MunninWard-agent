@@ -108,3 +108,15 @@ func TestAdapterFlagsAndNames(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheRelayMayOpenTheConnectionOnASplitAgent(t *testing.T) {
+	gateway := []netip.Addr{netip.MustParseAddr("198.51.100.20")}
+	split := isolationRulesFor(gateway, 443, 998)
+	if !strings.Contains(split, "tcp dport 443 meta skuid 998 accept") {
+		t.Fatalf("the connection is not tied to the relay's account:\n%s", split)
+	}
+	whole := isolationRulesFor(gateway, 443, -1)
+	if strings.Contains(whole, "skuid") || whole != isolationRules(gateway, 443) {
+		t.Fatalf("the whole agent's rules changed:\n%s", whole)
+	}
+}
