@@ -88,4 +88,4 @@ elif [ -n "$org" ]; then
 else
   "$INSTALL_DIR/muninnward-agent" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode" || undo
 fi
-echo "MuninnWard agent installed. It runs as the launchd daemon se.muninnward.agent."
+echo "MuninnWard agent installed. It runs as the launchd daemons se.muninnward.agent (the core, no network) and se.muninnward.relay (the connection)."

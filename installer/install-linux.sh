@@ -117,7 +117,7 @@ main() {
   else
     "$TARGET" install --agent-id "$agent_id" --gateway "$gateway" --mode "$mode" || undo
   fi
-  echo "MuninnWard agent installed. It runs as the systemd service muninnward-agent."
+  echo "MuninnWard agent installed. It runs as the systemd services muninnward-agent (the core, no network) and muninnward-relay (the connection)."
 }
 
 main "$@"

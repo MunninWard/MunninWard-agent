@@ -105,4 +105,4 @@ try {
 } finally {
   Remove-Item Env:\MUNINNWARD_INSTALL_TOKEN -ErrorAction SilentlyContinue
 }
-Write-Host 'MuninnWard agent installed. It runs as the Windows service "muninnward-agent".'
+Write-Host 'MuninnWard agent installed. It runs as the Windows services "muninnward-agent" (the core, no network) and "muninnward-relay" (the connection).'

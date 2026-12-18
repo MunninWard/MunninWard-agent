@@ -66,6 +66,20 @@ the MuninnWard agent protocol docs.
 - Limit: someone with root can still undo the local protection (and the platform sees that happen). The protection makes it
   expensive and visible; it does not make it impossible.
 
+### Core and relay (0.5.10)
+
+The installation is two parts. The **core** (the `muninnward-agent` service, root/SYSTEM) holds the key, the buffer and the
+collection and checks every order, and it has **no network** at all (a systemd unit with `IPAddressDeny=any`, a Windows
+firewall rule on the service, a macOS sandbox). The **relay** (a service of its own with an account that has no rights, no
+shell and no way to log in) holds the connection to MuninnWard and nothing else: it passes frames between the platform and
+the core over a local socket (a named pipe on Windows) that only it can use. **Every frame is signed** in both directions
+(Ed25519, with the agent's key and the platform's key), so a compromised relay can cut the connection but not read, change or
+forge anything. Updates, name lookups and isolation go through the relay in the same way, and an isolated machine lets only
+the relay's account reach the platform. A guard watches both services. `install` makes the split agent by default
+(`--split=false` makes the whole agent of 0.5.9); an agent that is already installed is replaced by running the installer
+again (with a removal code if it is protected). On macOS a small log helper runs `/usr/bin/log` for the core, because `log`
+refuses to run inside a sandbox.
+
 ### Mode: prod or dev
 
 `install` and `pair` take `--mode prod|dev` (`install.ps1 -Mode dev`, `MUNINNWARD_MODE=dev`).

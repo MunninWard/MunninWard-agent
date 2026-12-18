@@ -86,14 +86,15 @@ func runRelay(ctx context.Context, opts runOptions) error {
 	})
 }
 
-// chooseSplit makes the installation that follows the split agent, where this system can run one.
+// chooseSplit makes the installation that follows the split agent, where this system can run one. A system that cannot (none
+// of the three that are supported) gets the whole agent.
 func chooseSplit(plat platform.Platform, want bool) error {
 	if !want {
 		return nil
 	}
 	splittable, ok := plat.(platform.Splittable)
 	if !ok {
-		return errors.New("the split agent is not available on this operating system yet")
+		return nil
 	}
 	splittable.UseSplit(true)
 	return nil
