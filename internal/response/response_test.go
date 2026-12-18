@@ -102,6 +102,7 @@ func newHarness(t *testing.T) *harness {
 			{ID: "1001", Name: "bob"},
 			{ID: "1002", Name: "carol", Admin: true},
 			{ID: "1003", Name: "svc-agent"},
+			{ID: "998", Name: "muninnward"},
 		},
 		Sessions: []inventory.Session{{User: "bob", ID: "pts/0", Kind: inventory.SessionSSH, From: "198.51.100.7", State: inventory.SessionActive}},
 	}
@@ -252,6 +253,8 @@ func TestLockingAccounts(t *testing.T) {
 
 	expect(t, h.run(LockAccount, Params{Account: "root"}), StateRefused, CodeProtected)
 	expect(t, h.run(LockAccount, Params{Account: "svc-agent"}), StateRefused, CodeProtected)
+	// The relay of the split agent holds the connection to the platform: it is never locked.
+	expect(t, h.run(LockAccount, Params{Account: "muninnward"}), StateRefused, CodeProtected)
 	expect(t, h.run(LockAccount, Params{Account: "nobody-here"}), StateRefused, CodeNotFound)
 	expect(t, h.run(UnlockAccount, Params{Account: "bob"}), StateRefused, CodeNotOurs)
 	if h.responder.count() != 0 {

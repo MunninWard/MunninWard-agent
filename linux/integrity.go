@@ -62,6 +62,11 @@ func (u unitProbe) Fingerprints(string) ([]integrity.Fingerprint, error) {
 		})
 	}
 	add("unit", "The agent's systemd unit", u.unit)
+	if u.unit == UnitPath {
+		// The relay of a split agent: its unit is as much the agent's as the core's (it holds the connection).
+		add("relay-unit", "The relay's systemd unit", RelayUnitPath)
+		add("relay-dropin", "A systemd drop-in that changes the relay's unit", "/etc/systemd/system/"+RelayServiceName+".d/override.conf")
+	}
 	for _, path := range u.copies {
 		add("unit-copy:"+path, "Another systemd unit named like the agent's ("+path+")", path)
 	}

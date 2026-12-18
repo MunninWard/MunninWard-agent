@@ -234,11 +234,20 @@ func (e *Executor) self() string {
 	return ""
 }
 
+// agentAccounts are the accounts the agent makes for itself (the relay of the split agent, agent 0.5.10): locking one
+// would cut the agent off from the platform, and the platform must not be able to order that.
+var agentAccounts = []string{"muninnward", "_muninnward", "MuninnWardRelay"}
+
 // protectedAccount is an account that is never locked: the administrator of the machine (root,
-// UID 0, the built-in Windows administrator) and the account the agent runs as.
+// UID 0, the built-in Windows administrator), the account the agent runs as and the accounts it made for itself.
 func (e *Executor) protectedAccount(account inventory.Account) bool {
 	if account.ID == "0" || account.Name == "root" || strings.HasSuffix(account.ID, "-500") {
 		return true
+	}
+	for _, own := range agentAccounts {
+		if sameName(account.Name, own) {
+			return true
+		}
 	}
 	self := e.self()
 	if self == "" {

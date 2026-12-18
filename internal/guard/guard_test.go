@@ -218,3 +218,52 @@ func TestNotesAreCountedUntilTheAgentTakesThem(t *testing.T) {
 		t.Fatalf("the note does not count the interventions: %+v %v %v", marker, ok, err)
 	}
 }
+
+type splitService struct {
+	fakeService
+	relay        ServiceState
+	relayStarted int
+}
+
+func (s *splitService) RelayState() (ServiceState, error) { return s.relay, nil }
+func (s *splitService) StartRelay() error {
+	s.relayStarted++
+	s.relay.Running, s.relay.Enabled = true, true
+	return nil
+}
+
+func TestAStoppedRelayIsStartedAgainWithoutAnAlarm(t *testing.T) {
+	s := newSetup(t)
+	svc := &splitService{
+		fakeService: fakeService{state: ServiceState{Present: true, Running: true, Enabled: true}},
+		relay:       ServiceState{Present: true, Running: false, Enabled: true},
+	}
+	outcome, err := Pass(s.store, svc, "/bin/agent", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The agent itself was never down: nobody stopped it, so there is no note about an unauthorized stop.
+	if svc.relayStarted != 1 || outcome.Alarm || svc.started != 0 {
+		t.Fatalf("relay started %d times, alarm %v, core started %d", svc.relayStarted, outcome.Alarm, svc.started)
+	}
+	if _, ok, _ := TakeMarker(s.store.Dir); ok {
+		t.Fatal("a stopped relay left the note of a stopped agent")
+	}
+}
+
+func TestARelayThatRunsOrIsNotThereIsLeftAlone(t *testing.T) {
+	s := newSetup(t)
+	running := &splitService{
+		fakeService: fakeService{state: ServiceState{Present: true, Running: true, Enabled: true}},
+		relay:       ServiceState{Present: true, Running: true, Enabled: true},
+	}
+	if _, err := Pass(s.store, running, "/bin/agent", time.Now()); err != nil || running.relayStarted != 0 {
+		t.Fatalf("a running relay was started: %v", err)
+	}
+	whole := &splitService{
+		fakeService: fakeService{state: ServiceState{Present: true, Running: true, Enabled: true}},
+	}
+	if _, err := Pass(s.store, whole, "/bin/agent", time.Now()); err != nil || whole.relayStarted != 0 {
+		t.Fatalf("a machine that does not run split got a relay: %v", err)
+	}
+}

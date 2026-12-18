@@ -38,13 +38,14 @@ func (a *Agent) protectionLoop(ctx context.Context) {
 	// The first look is a little after the start: refreshProtection (for the heartbeat) has no alarm in it.
 	lastCheck := time.Now().Add(firstGuardCheck - guardCheckEvery)
 	a.refreshProtection()
-	var guardDegraded, lockDegraded bool
+	var guardDegraded, lockDegraded, relayDegraded bool
 	for {
 		a.reportGuardNote()
 		if time.Since(lastCheck) >= guardCheckEvery {
 			lastCheck = time.Now()
 			guardDegraded = a.checkGuard(guardDegraded)
 			lockDegraded = a.checkLock(lockDegraded)
+			relayDegraded = a.checkRelay(relayDegraded)
 			a.refreshProtection()
 		}
 		select {
@@ -188,6 +189,48 @@ func (a *Agent) checkLock(degraded bool) bool {
 	}
 	if !degraded {
 		a.agentEvent("agent.protection.degraded", "error", problem+" (somebody changed the service)", map[string]any{"component": "lock"})
+	}
+	return true
+}
+
+// checkRelay looks at the relay of a split agent: the part that holds the connection to the platform. When it is not
+// running it is started again (the guard does the same when the core is down too) and the agent says so, once. A machine
+// that does not run split has no relay.
+func (a *Agent) checkRelay(degraded bool) bool {
+	problem := ""
+	_ = logging.Catch("relay check", func() error {
+		splittable, ok := a.Platform.(platform.Splittable)
+		if !ok || !splittable.Split() {
+			return nil
+		}
+		if _, installed := a.installedKeeper(); !installed {
+			return nil
+		}
+		state, err := splittable.RelayState()
+		if err != nil {
+			a.Logger.Warn("the relay could not be checked", "err", err)
+			return nil
+		}
+		if state.Present && state.Running && state.Enabled {
+			return nil
+		}
+		problem = "The relay that holds the connection to the platform is missing"
+		if state.Present {
+			problem = "The relay that holds the connection to the platform is not running"
+		}
+		if err := splittable.StartRelay(); err != nil {
+			a.Logger.Error("the relay could not be started again", "err", err)
+			problem += fmt.Sprintf(" and could not be started again (%v)", err)
+		} else {
+			problem += "; it was started again"
+		}
+		return nil
+	})
+	if problem == "" {
+		return false
+	}
+	if !degraded {
+		a.agentEvent("agent.relay.down", "error", problem, map[string]any{"component": "relay"})
 	}
 	return true
 }

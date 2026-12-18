@@ -29,6 +29,8 @@ type Platform struct {
 	root      string
 	stateDir  string
 	collector *collector
+	// wantSplit: the next installation is the split agent (see relay.go).
+	wantSplit bool
 }
 
 func New() *Platform {

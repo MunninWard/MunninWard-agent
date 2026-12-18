@@ -23,7 +23,22 @@ const fsImmutableFlag = 0x00000010
 const RefuseStopLine = "RefuseManualStop=yes"
 
 // lockedFiles are the files the lock covers: the agent's unit and the guard's.
-func lockedFiles() []string { return []string{UnitPath, GuardServicePath, GuardTimerPath} }
+func lockedFiles() []string {
+	files := []string{UnitPath, GuardServicePath, GuardTimerPath}
+	if _, err := os.Stat(RelayUnitPath); err == nil {
+		files = append(files, RelayUnitPath)
+	}
+	return files
+}
+
+// lockedUnits are the units that refuse to be stopped: the agent's, and the relay's where it runs split.
+func lockedUnits() []string {
+	units := []string{UnitPath}
+	if _, err := os.Stat(RelayUnitPath); err == nil {
+		units = append(units, RelayUnitPath)
+	}
+	return units
+}
 
 // withRefuseStop adds RefuseManualStop to the [Unit] section of a unit (once).
 func withRefuseStop(unit string) string {
@@ -99,17 +114,23 @@ func (p *Platform) Unlock() error {
 	if err := clearImmutable(); err != nil {
 		return fmt.Errorf("unlock the service files: %w", err)
 	}
-	content, err := os.ReadFile(UnitPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", UnitPath, err)
-	}
-	if unlocked := withoutRefuseStop(string(content)); unlocked != string(content) {
-		if err := os.WriteFile(UnitPath, []byte(unlocked), 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", UnitPath, err)
+	changed := false
+	for _, path := range lockedUnits() {
+		content, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
+		}
+		if unlocked := withoutRefuseStop(string(content)); unlocked != string(content) {
+			if err := os.WriteFile(path, []byte(unlocked), 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", path, err)
+			}
+			changed = true
+		}
+	}
+	if changed {
 		if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl daemon-reload: %w: %s", err, strings.TrimSpace(string(out)))
 		}
@@ -124,14 +145,20 @@ func (p *Platform) Lock() error {
 	if err := clearImmutable(); err != nil {
 		return fmt.Errorf("prepare the lock: %w", err)
 	}
-	content, err := os.ReadFile(UnitPath)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", UnitPath, err)
-	}
-	if locked := withRefuseStop(string(content)); locked != string(content) {
-		if err := os.WriteFile(UnitPath, []byte(locked), 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", UnitPath, err)
+	changed := false
+	for _, path := range lockedUnits() {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
 		}
+		if locked := withRefuseStop(string(content)); locked != string(content) {
+			if err := os.WriteFile(path, []byte(locked), 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", path, err)
+			}
+			changed = true
+		}
+	}
+	if changed {
 		if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl daemon-reload: %w: %s", err, strings.TrimSpace(string(out)))
 		}
@@ -152,15 +179,17 @@ func (p *Platform) Lock() error {
 
 // Locked says whether the lock is in place.
 func (p *Platform) Locked() (bool, error) {
-	content, err := os.ReadFile(UnitPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+	for _, path := range lockedUnits() {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return false, nil
+			}
+			return false, fmt.Errorf("read %s: %w", path, err)
+		}
+		if !strings.Contains(string(content), RefuseStopLine+"\n") {
 			return false, nil
 		}
-		return false, fmt.Errorf("read %s: %w", UnitPath, err)
-	}
-	if !strings.Contains(string(content), RefuseStopLine+"\n") {
-		return false, nil
 	}
 	for _, path := range lockedFiles() {
 		immutable, err := isImmutable(path)

@@ -76,6 +76,15 @@ type Keeper interface {
 	RemoveGuard() error
 }
 
+// RelayKeeper is implemented where the agent runs split: the guard keeps the relay running too. A relay that is
+// down is not an unauthorized stop of the agent (the agent still runs); it is started again, and the agent
+// reports it.
+type RelayKeeper interface {
+	// RelayState says whether this is a split agent (Present) and whether the relay runs.
+	RelayState() (ServiceState, error)
+	StartRelay() error
+}
+
 // Marker is what the guard leaves when it had to start the agent again.
 type Marker struct {
 	How     string    `json:"how"`
@@ -117,6 +126,9 @@ func Pass(store identity.Store, svc Service, binary string, now time.Time) (Outc
 	if err != nil {
 		return Outcome{}, fmt.Errorf("read the state of the service: %w", err)
 	}
+	if current.Present && current.Running && current.Enabled {
+		return keepRelay(svc), nil
+	}
 	switch {
 	case !current.Present:
 		if err := RecordMarker(store.Dir, HowRemoved, "the service definition was removed", now); err != nil {
@@ -126,8 +138,6 @@ func Pass(store identity.Store, svc Service, binary string, now time.Time) (Outc
 			return Outcome{Alarm: true}, fmt.Errorf("register the service again: %w", err)
 		}
 		return Outcome{Action: "repaired", Alarm: true}, nil
-	case current.Running && current.Enabled:
-		return Outcome{}, nil
 	case current.Running:
 		if err := RecordMarker(store.Dir, HowDisabled, "the service was set not to start", now); err != nil {
 			return Outcome{}, err
@@ -151,6 +161,22 @@ func Pass(store identity.Store, svc Service, binary string, now time.Time) (Outc
 		return Outcome{Alarm: alarm}, fmt.Errorf("start the service: %w", err)
 	}
 	return Outcome{Action: "started", Alarm: alarm}, nil
+}
+
+// keepRelay starts the relay again where the agent runs split and the relay is not running.
+func keepRelay(svc Service) Outcome {
+	relay, ok := svc.(RelayKeeper)
+	if !ok {
+		return Outcome{}
+	}
+	state, err := relay.RelayState()
+	if err != nil || !state.Present || (state.Running && state.Enabled) {
+		return Outcome{}
+	}
+	if err := relay.StartRelay(); err != nil {
+		return Outcome{}
+	}
+	return Outcome{Action: "relay started"}
 }
 
 // LegitStop says whether the agent stopped itself for a reason that needs no alarm a short time ago.

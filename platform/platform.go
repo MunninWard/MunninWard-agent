@@ -90,6 +90,20 @@ type Lockable interface {
 	Locked() (bool, error)
 }
 
+// Splittable is implemented where the agent can run as two programs (agent 0.5.10): the core, which has the key and
+// the rights but no network, and the relay, which has the connection to the platform and nothing else. See
+// docs/agent-split-plan.md.
+type Splittable interface {
+	// UseSplit makes the next InstallService install the split agent.
+	UseSplit(on bool)
+	// Split says whether this machine runs the split agent (it stays so until the agent is removed).
+	Split() bool
+	// RelayState reports on the relay's service.
+	RelayState() (guard.ServiceState, error)
+	// StartRelay starts the relay's service again.
+	StartRelay() error
+}
+
 // ShutdownReporter is implemented where the agent can tell that the machine is going down.
 type ShutdownReporter interface {
 	ShuttingDown() bool

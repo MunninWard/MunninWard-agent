@@ -277,6 +277,7 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 	tokenFlag := flags.String("token", "", "single-use install token")
 	tokenStdin := flags.Bool("token-stdin", false, "read the install token from standard input")
 	noService := flags.Bool("no-service", false, "only enrol, do not install the service")
+	split := flags.Bool("split", false, "install the split agent: a core without network and a relay without rights (preview)")
 	modeFlag := modeFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -285,6 +286,9 @@ func install(ctx context.Context, plat platform.Platform, store identity.Store, 
 		if err := requireElevated(isElevated); err != nil {
 			return err
 		}
+	}
+	if err := chooseSplit(plat, *split); err != nil {
+		return err
 	}
 	if err := refuseToOverwrite(plat, store); err != nil {
 		return err
@@ -343,6 +347,7 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 	flags := flag.NewFlagSet("pair", flag.ContinueOnError)
 	gateway := flags.String("gateway", "", "agent gateway URL, e.g. wss://agent.example.com")
 	noService := flags.Bool("no-service", false, "only pair, do not install the service")
+	split := flags.Bool("split", false, "install the split agent: a core without network and a relay without rights (preview)")
 	modeFlag := modeFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -351,6 +356,9 @@ func pair(ctx context.Context, plat platform.Platform, store identity.Store, arg
 		if err := requireElevated(isElevated); err != nil {
 			return err
 		}
+	}
+	if err := chooseSplit(plat, *split); err != nil {
+		return err
 	}
 	if err := refuseToOverwrite(plat, store); err != nil {
 		return err

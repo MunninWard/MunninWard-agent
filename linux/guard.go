@@ -19,7 +19,6 @@ const (
 	// GuardServicePath and GuardTimerPath are where the guard's units are installed.
 	GuardServicePath = "/etc/systemd/system/" + GuardServiceName
 	GuardTimerPath   = "/etc/systemd/system/" + GuardTimerName
-	agentUnitName    = "muninnward-agent.service"
 )
 
 // GuardServiceUnit renders the unit the timer starts: one pass of the guard, then it ends.
