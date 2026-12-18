@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 )
@@ -87,7 +87,7 @@ func (a *Agent) writeDenial(requestID, code string, attemptsLeft int) {
 }
 
 // sendRemoval asks the platform to check the code. The critical event goes out first.
-func (a *Agent) sendRemoval(ctx context.Context, conn *websocket.Conn, request removal.Request, supported bool, flush func() error) error {
+func (a *Agent) sendRemoval(ctx context.Context, conn transport.Conn, request removal.Request, supported bool, flush func() error) error {
 	if err := flush(); err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (a *Agent) handleRemovalDenied(frame protocol.Envelope) {
 
 // handleRemovalOrder takes a remove_agent order: only one that answers the request waiting on this
 // machine, and only once, is stored as the proof the command line checks again.
-func (a *Agent) handleRemovalOrder(ctx context.Context, conn *websocket.Conn, order protocol.ActionOrder) {
+func (a *Agent) handleRemovalOrder(ctx context.Context, conn transport.Conn, order protocol.ActionOrder) {
 	state, code := response.StateRefused, response.CodeParams
 	defer func() {
 		_ = a.send(ctx, conn, "action.result", order.ID, protocol.ActionResult{ID: order.ID, State: state, Code: code})

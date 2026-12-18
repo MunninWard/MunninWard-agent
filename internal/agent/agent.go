@@ -27,6 +27,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/internal/thresholds"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
@@ -64,6 +65,9 @@ type Agent struct {
 	// SelfRemove starts the removal of the agent from the machine after the platform revoked it
 	// (it runs outside this process, which the removal stops). nil: only the identity is removed.
 	SelfRemove func() error
+	// Connector opens the connection to the platform. nil: this process does it itself (transport.Direct).
+	// The split agent's core sets it to the relay's server (it has no network).
+	Connector transport.Connector
 
 	key ed25519.PrivateKey
 	// nextKey is a rotated key the platform may already have switched to (crash during rotation).

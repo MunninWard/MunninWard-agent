@@ -100,6 +100,15 @@ func main() {
 	case "pair":
 		err = pair(ctx, plat, store, args)
 	case "run":
+		opts, optsErr := parseRunOptions(args)
+		if optsErr != nil {
+			err = optsErr
+			break
+		}
+		if opts.role == "relay" {
+			err = runRelay(ctx, opts)
+			break
+		}
 		binary := executablePath()
 		runAgent := func(ctx context.Context, output io.Writer) error {
 			agentLogger := logging.SetOutput(output)
@@ -113,10 +122,18 @@ func main() {
 			if err != nil {
 				return fmt.Errorf("update check: %w", err)
 			}
-			return (&agent.Agent{
+			whole := &agent.Agent{
 				Store: store, Platform: plat, Logger: agentLogger, Version: version,
 				ReleaseKey: releaseKey, Binary: binary, Update: updateState, SelfRemove: startSelfRemoval,
-			}).Run(ctx)
+			}
+			if opts.role == "core" {
+				server, serverErr := startCoreServer(ctx, opts, version)
+				if serverErr != nil {
+					return serverErr
+				}
+				whole.Connector = server
+			}
+			return whole.Run(ctx)
 		}
 		// Windows starts services through the service control manager.
 		if runner, ok := plat.(platform.ServiceRunner); ok {

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/MunninWard/MunninWard-agent/internal/guard"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
 	"github.com/MunninWard/MunninWard-agent/platform"
@@ -71,7 +71,7 @@ func (a *Agent) recordStop(ctx context.Context) {
 
 // announceStop records why the agent stops and tries to deliver what is buffered, for at most
 // stopFlushTimeout. The connection is still open: the reader does not end with ctx.
-func (a *Agent) announceStop(ctx context.Context, conn *websocket.Conn, frames <-chan protocol.Envelope,
+func (a *Agent) announceStop(ctx context.Context, conn transport.Conn, frames <-chan protocol.Envelope,
 	readErr <-chan error, inflight *bool, flushWith func(context.Context) error) {
 	defer logging.Recover("announce stop")
 	a.recordStop(ctx)

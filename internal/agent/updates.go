@@ -11,6 +11,7 @@ import (
 
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/update"
 )
 
@@ -19,7 +20,7 @@ type updateResult struct {
 	err     error
 }
 
-func (a *Agent) sendUpdateStatus(ctx context.Context, conn *websocket.Conn, version, state, detail string) error {
+func (a *Agent) sendUpdateStatus(ctx context.Context, conn transport.Conn, version, state, detail string) error {
 	var detailPtr *string
 	if detail != "" {
 		if len(detail) > 500 {
@@ -32,7 +33,7 @@ func (a *Agent) sendUpdateStatus(ctx context.Context, conn *websocket.Conn, vers
 
 // reportUpdate runs after each authentication: a new version confirms its update (it reached
 // the platform), and an outcome seen at startup (rollback, failure) is reported once.
-func (a *Agent) reportUpdate(ctx context.Context, conn *websocket.Conn) error {
+func (a *Agent) reportUpdate(ctx context.Context, conn transport.Conn) error {
 	var confirmed *update.Outcome
 	if a.Update.Pending {
 		a.settleUpdate(func() { confirmed = update.Confirm(a.Store.Dir, a.Binary) })
@@ -61,7 +62,7 @@ func (a *Agent) reportUpdate(ctx context.Context, conn *websocket.Conn) error {
 
 // startUpdate verifies, downloads and swaps in an offered release in the background; the
 // session keeps running until it is done.
-func (a *Agent) startUpdate(ctx context.Context, conn *websocket.Conn, offer protocol.Update) error {
+func (a *Agent) startUpdate(ctx context.Context, conn transport.Conn, offer protocol.Update) error {
 	if a.updateUnconfirmed() || !a.updating.CompareAndSwap(false, true) {
 		return nil // an update is already under way
 	}
@@ -91,7 +92,7 @@ func (a *Agent) startUpdate(ctx context.Context, conn *websocket.Conn, offer pro
 
 // finishUpdate reports a failed update, or ends the session so the service manager starts the
 // new binary.
-func (a *Agent) finishUpdate(ctx context.Context, conn *websocket.Conn, result updateResult) error {
+func (a *Agent) finishUpdate(ctx context.Context, conn transport.Conn, result updateResult) error {
 	a.updating.Store(false)
 	if result.err != nil {
 		a.Logger.Error("update failed", "version", result.version, "err", result.err)

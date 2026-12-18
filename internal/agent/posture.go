@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/posture"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
@@ -88,7 +88,7 @@ func (a *Agent) collectPosture(ctx context.Context, checker platform.PostureChec
 }
 
 // sendPosture delivers the oldest queued snapshot, one at a time, signed with the agent key.
-func (a *Agent) sendPosture(ctx context.Context, conn *websocket.Conn, sentAt *time.Time) error {
+func (a *Agent) sendPosture(ctx context.Context, conn transport.Conn, sentAt *time.Time) error {
 	if a.posture == nil || time.Now().Before(a.posturePausedUntil()) {
 		return nil
 	}

@@ -170,13 +170,13 @@ func TestAnIsolatedAgentConnectsToTheAddressTheLockLetsThrough(t *testing.T) {
 	if err := a.isolation.Open(); err != nil {
 		t.Fatal(err)
 	}
-	if a.pinnedDial() != nil {
+	if len(a.pinnedAddrs()) != 0 {
 		t.Fatal("a machine that is not isolated connects the normal way")
 	}
 	if err := a.isolation.Begin(context.Background(), []netip.Addr{netip.MustParseAddr("198.51.100.20")}, 8443); err != nil {
 		t.Fatal(err)
 	}
-	if a.pinnedDial() == nil {
-		t.Fatal("an isolated machine must not depend on a name server")
+	if pins := a.pinnedAddrs(); len(pins) != 1 || pins[0] != "198.51.100.20:8443" {
+		t.Fatalf("an isolated machine must not depend on a name server: %v", pins)
 	}
 }

@@ -8,11 +8,11 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/platform"
@@ -114,7 +114,7 @@ func (a *Agent) allowedActions() []string {
 
 // handleOrder carries out an order in the background and sends the result. The result always goes
 // back, whatever happened, so the platform is never left waiting.
-func (a *Agent) handleOrder(ctx context.Context, conn *websocket.Conn, frame protocol.Envelope) {
+func (a *Agent) handleOrder(ctx context.Context, conn transport.Conn, frame protocol.Envelope) {
 	var order protocol.ActionOrder
 	if err := json.Unmarshal(frame.Payload, &order); err != nil {
 		a.Logger.Warn("invalid action.order frame", "err", err)
@@ -143,7 +143,7 @@ func (a *Agent) handleOrder(ctx context.Context, conn *websocket.Conn, frame pro
 }
 
 // sendResult tells the platform what became of an order and records it in the agent's events.
-func (a *Agent) sendResult(ctx context.Context, conn *websocket.Conn, order protocol.ActionOrder, result protocol.ActionResult) {
+func (a *Agent) sendResult(ctx context.Context, conn transport.Conn, order protocol.ActionOrder, result protocol.ActionResult) {
 	_ = logging.Catch("send the order result", func() error {
 		severity := "info"
 		if result.State != response.StateDone {

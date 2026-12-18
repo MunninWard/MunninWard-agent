@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"runtime"
 	"slices"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 	logsIDPrefix  = "logs-"
 )
 
-func (a *Agent) send(ctx context.Context, conn *websocket.Conn, kind, id string, payload any) error {
+func (a *Agent) send(ctx context.Context, conn transport.Conn, kind, id string, payload any) error {
 	envelope, err := protocol.NewEnvelope(kind, id, payload)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", kind, err)
@@ -50,7 +50,7 @@ func (a *Agent) send(ctx context.Context, conn *websocket.Conn, kind, id string,
 	return nil
 }
 
-func read(ctx context.Context, conn *websocket.Conn) (protocol.Envelope, error) {
+func read(ctx context.Context, conn transport.Conn) (protocol.Envelope, error) {
 	var envelope protocol.Envelope
 	kind, data, err := conn.Read(ctx)
 	if err != nil {
@@ -88,15 +88,12 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	if err := identity.CheckURL(a.state.Mode, a.state.ConnectURL); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}
-	client := &http.Client{CheckRedirect: identity.CheckRedirect(a.state.Mode)}
-	if dial := a.pinnedDial(); dial != nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.DialContext = dial
-		client.Transport = transport
+	connector := a.Connector
+	if connector == nil {
+		connector = transport.Direct{}
 	}
-	conn, _, err := websocket.Dial(dialCtx, a.state.ConnectURL, &websocket.DialOptions{
-		HTTPClient: client,
-		HTTPHeader: http.Header{"User-Agent": {"muninnward-agent/" + a.Version}},
+	conn, err := connector.Connect(dialCtx, transport.Params{
+		URL: a.state.ConnectURL, Mode: a.state.Mode, UserAgent: "muninnward-agent/" + a.Version, Pins: a.pinnedAddrs(),
 	})
 	if err != nil {
 		return false, fmt.Errorf("connect: %w", err)
@@ -425,7 +422,7 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	}
 }
 
-func (a *Agent) handle(ctx context.Context, conn *websocket.Conn, frame protocol.Envelope, inflight *bool) error {
+func (a *Agent) handle(ctx context.Context, conn transport.Conn, frame protocol.Envelope, inflight *bool) error {
 	switch frame.Type {
 	case "config":
 		var signed config.Signed
@@ -517,7 +514,7 @@ func (a *Agent) handle(ctx context.Context, conn *websocket.Conn, frame protocol
 }
 
 // startKeyRotation creates a new key, keeps it on disk as pending, and asks the platform to switch.
-func (a *Agent) startKeyRotation(ctx context.Context, conn *websocket.Conn, nonce string) error {
+func (a *Agent) startKeyRotation(ctx context.Context, conn transport.Conn, nonce string) error {
 	next, err := identity.NewKey()
 	if err != nil {
 		return fmt.Errorf("create rotated key: %w", err)

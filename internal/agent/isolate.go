@@ -110,27 +110,17 @@ func (a *Agent) gatewayTarget() ([]netip.Addr, int) {
 	return a.gatewayAddrs(), port
 }
 
-// pinnedDial makes the connection go to the addresses the isolation let through, so that it does
+// pinnedAddrs are the addresses the connection has to go to while the machine is isolated, so that it does
 // not depend on a name server (which the firewall lock does not let through). The name in the
-// address stays for the certificate check.
-func (a *Agent) pinnedDial() func(ctx context.Context, network, addr string) (net.Conn, error) {
+// address stays for the certificate check. Empty: connect the usual way.
+func (a *Agent) pinnedAddrs() []string {
 	if !a.isolated() {
 		return nil
 	}
 	gateway, port := a.isolation.Gateway()
-	if len(gateway) == 0 {
-		return nil
+	pins := make([]string, 0, len(gateway))
+	for _, addr := range gateway {
+		pins = append(pins, net.JoinHostPort(addr.String(), strconv.Itoa(port)))
 	}
-	return func(ctx context.Context, network, _ string) (net.Conn, error) {
-		var lastErr error
-		var dialer net.Dialer
-		for _, addr := range gateway {
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(addr.String(), strconv.Itoa(port)))
-			if err == nil {
-				return conn, nil
-			}
-			lastErr = err
-		}
-		return nil, lastErr
-	}
+	return pins
 }

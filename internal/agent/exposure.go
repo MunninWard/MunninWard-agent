@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/MunninWard/MunninWard-agent/internal/exposure"
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
 
@@ -88,7 +88,7 @@ func (a *Agent) collectExposure(ctx context.Context, lister platform.ExposureLis
 }
 
 // sendExposure delivers the oldest queued snapshot, one at a time, signed with the agent key.
-func (a *Agent) sendExposure(ctx context.Context, conn *websocket.Conn, sentAt *time.Time) error {
+func (a *Agent) sendExposure(ctx context.Context, conn transport.Conn, sentAt *time.Time) error {
 	if a.exposure == nil || time.Now().Before(a.exposurePausedUntil()) {
 		return nil
 	}

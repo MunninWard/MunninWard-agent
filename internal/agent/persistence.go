@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/transport"
 	"github.com/MunninWard/MunninWard-agent/internal/watch"
 	"github.com/MunninWard/MunninWard-agent/platform"
 )
@@ -90,7 +90,7 @@ func (a *Agent) collectPersistence(ctx context.Context, lister platform.Persiste
 }
 
 // sendPersistence delivers the oldest queued snapshot, one at a time, signed with the agent key.
-func (a *Agent) sendPersistence(ctx context.Context, conn *websocket.Conn, sentAt *time.Time) error {
+func (a *Agent) sendPersistence(ctx context.Context, conn transport.Conn, sentAt *time.Time) error {
 	if a.persistence == nil || time.Now().Before(a.persistencePausedUntil()) {
 		return nil
 	}
