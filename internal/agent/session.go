@@ -103,11 +103,7 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 	conn.SetReadLimit(4 << 20)
 
 	// Handshake: hello (nonce) -> auth (signature) -> auth.ok.
-	pinned, err := base64.RawURLEncoding.DecodeString(a.state.ConfigSigningKey)
-	if err != nil || len(pinned) != ed25519.PublicKeySize {
-		return false, errors.New("handshake: the pinned signing key is invalid")
-	}
-	greeting, err := secure.ReadHello(dialCtx, conn, a.state.AgentID, ed25519.PublicKey(pinned), a.requireSigned(), a.noteViolation)
+	greeting, err := secure.ReadHello(dialCtx, conn, a.requireSigned(), a.noteViolation)
 	if err != nil {
 		return false, closeError(fmt.Errorf("handshake: %w", err))
 	}

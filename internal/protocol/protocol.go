@@ -55,6 +55,8 @@ type Hello struct {
 	Nonce           string `json:"nonce"`
 	ServerTime      int64  `json:"serverTime"`
 	ProtocolVersion int    `json:"protocolVersion"`
+	// Frames are the frame modes the gateway offers (FramesSigned); an older gateway offers none.
+	Frames []string `json:"frames,omitempty"`
 }
 
 type AuthOK struct {

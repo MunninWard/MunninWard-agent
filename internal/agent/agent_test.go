@@ -152,19 +152,13 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sess := &gatewaySession{nonce: nonce, signed: g.signed && number >= max(g.signedFrom, 1)}
 	g.sessions[conn] = sess
 	g.mu.Unlock()
+	offer := protocol.Hello{Nonce: nonce, ServerTime: time.Now().UnixMilli(), ProtocolVersion: 1}
 	if sess.signed {
-		body, _ := json.Marshal(protocol.Hello{Nonce: nonce, ServerTime: time.Now().UnixMilli(), ProtocolVersion: 1})
-		hello := protocol.SignedFrame{V: 1, Type: "hello", Seq: 0, Body: string(body)}
-		hello.Sig = base64.RawURLEncoding.EncodeToString(ed25519.Sign(g.signKey, []byte(
-			protocol.FrameText(g.agentID, nonce, "", protocol.DirGatewayToAgent, 0, "hello", "", hello.Body))))
-		data, _ := json.Marshal(hello)
-		_ = conn.Write(ctx, websocket.MessageText, data)
-	} else {
-		sess.signed = false
-		hello, _ := protocol.NewEnvelope("hello", "", protocol.Hello{Nonce: nonce, ServerTime: time.Now().UnixMilli(), ProtocolVersion: 1})
-		data, _ := json.Marshal(hello)
-		_ = conn.Write(ctx, websocket.MessageText, data)
+		offer.Frames = []string{protocol.FramesSigned}
 	}
+	helloFrame, _ := protocol.NewEnvelope("hello", "", offer)
+	helloData, _ := json.Marshal(helloFrame)
+	_ = conn.Write(ctx, websocket.MessageText, helloData)
 	_, data, err := conn.Read(ctx)
 	if err != nil {
 		return
@@ -177,12 +171,12 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	challenge := protocol.AuthChallenge(nonce, auth.AgentID, auth.Timestamp)
 	if sess.signed {
 		if auth.Frames != protocol.FramesSigned || auth.AgentNonce == "" {
-			g.t.Errorf("the agent did not ask for signed frames in reply to a signed hello: %+v", auth)
+			g.t.Errorf("the agent did not ask for signed frames when they were offered: %+v", auth)
 		}
 		sess.agentNonce = auth.AgentNonce
 		challenge = protocol.AuthChallengeSigned(nonce, auth.AgentID, auth.Timestamp, auth.AgentNonce)
 	} else if auth.Frames != "" {
-		g.t.Errorf("the agent asked for signed frames from a gateway that did not sign its hello")
+		g.t.Errorf("the agent asked for signed frames from a gateway that did not offer them")
 	}
 	if envelope.Type != "auth" || !ed25519.Verify(g.agentKey, []byte(challenge), signature) {
 		_ = conn.Close(protocol.CloseUnauthorized, "authentication failed")

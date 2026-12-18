@@ -283,25 +283,12 @@ func TestAFrameThatCannotBeSignedIsNotSent(t *testing.T) {
 	}
 }
 
-func hello(t *testing.T, gateway ed25519.PrivateKey, signed bool, tamper func(*protocol.SignedFrame)) []byte {
-	t.Helper()
-	body := `{"nonce":"gnonce","serverTime":1,"protocolVersion":1}`
-	if !signed {
-		return []byte(`{"v":1,"type":"hello","payload":` + body + `}`)
-	}
-	frame := protocol.SignedFrame{V: 1, Type: "hello", Seq: 0, Body: body}
-	frame.Sig = base64.RawURLEncoding.EncodeToString(ed25519.Sign(gateway, []byte(
-		protocol.FrameText("agent-1", "gnonce", "", protocol.DirGatewayToAgent, 0, "hello", "", body))))
-	if tamper != nil {
-		tamper(&frame)
-	}
-	raw, _ := json.Marshal(frame)
-	return raw
+func hello(frames ...string) []byte {
+	payload, _ := json.Marshal(protocol.Hello{Nonce: "gnonce", ServerTime: 1, ProtocolVersion: 1, Frames: frames})
+	return []byte(`{"v":1,"type":"hello","payload":` + string(payload) + `}`)
 }
 
-func TestTheHelloIsCheckedAgainstThePinnedKey(t *testing.T) {
-	gatewayPub, gatewayKey, _ := ed25519.GenerateKey(rand.Reader)
-	_, otherKey, _ := ed25519.GenerateKey(rand.Reader)
+func TestTheHelloOffersSignedFramesAndAnAgentThatRequiresThemRefusesWithout(t *testing.T) {
 	cases := []struct {
 		name    string
 		raw     []byte
@@ -309,13 +296,11 @@ func TestTheHelloIsCheckedAgainstThePinnedKey(t *testing.T) {
 		want    string // violation kind, "" = fine
 		signed  bool
 	}{
-		{"signed", hello(t, gatewayKey, true, nil), true, "", true},
-		{"signed, not required", hello(t, gatewayKey, true, nil), false, "", true},
-		{"unsigned, not required (an old gateway)", hello(t, nil, false, nil), false, "", false},
-		{"unsigned, required", hello(t, nil, false, nil), true, KindUnsigned, false},
-		{"wrong key", hello(t, otherKey, true, nil), false, KindBadSignature, false},
-		{"altered", hello(t, gatewayKey, true, func(f *protocol.SignedFrame) { f.Body = `{"nonce":"other","serverTime":1,"protocolVersion":1}` }), false, KindBadSignature, false},
-		{"not number 0", hello(t, gatewayKey, true, func(f *protocol.SignedFrame) { f.Seq = 1 }), false, KindMalformed, false},
+		{"offered", hello(protocol.FramesSigned), true, "", true},
+		{"offered, not required", hello(protocol.FramesSigned), false, "", true},
+		{"not offered, not required (an old gateway)", hello(), false, "", false},
+		{"not offered, required", hello(), true, KindUnsigned, false},
+		{"another mode offered, required", hello("unsigned-v9"), true, KindUnsigned, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -323,7 +308,7 @@ func TestTheHelloIsCheckedAgainstThePinnedKey(t *testing.T) {
 			in <- c.raw
 			conn := &pipe{in: in, out: make(chan []byte, 1), closed: make(chan struct{})}
 			var seen []*ViolationError
-			greeting, err := ReadHello(context.Background(), conn, "agent-1", gatewayPub, c.require, func(v *ViolationError) { seen = append(seen, v) })
+			greeting, err := ReadHello(context.Background(), conn, c.require, func(v *ViolationError) { seen = append(seen, v) })
 			if c.want == "" {
 				if err != nil || greeting.Signed != c.signed || greeting.Hello.Nonce != "gnonce" {
 					t.Fatalf("%+v %v", greeting, err)
@@ -331,9 +316,18 @@ func TestTheHelloIsCheckedAgainstThePinnedKey(t *testing.T) {
 				return
 			}
 			var v *ViolationError
-			if !errors.As(err, &v) || v.Kind != c.want || len(seen) != 1 {
+			if !errors.As(err, &v) || v.Kind != c.want || len(seen) != 1 || !v.IsDowngrade() {
 				t.Fatalf("want %s, got %v (%d reports)", c.want, err, len(seen))
 			}
 		})
+	}
+}
+
+func TestAHelloThatIsNotAHelloIsNotAViolationOfTheFrames(t *testing.T) {
+	in := make(chan []byte, 1)
+	in <- []byte(`{"v":1,"type":"auth.ok","payload":{}}`)
+	conn := &pipe{in: in, out: make(chan []byte, 1), closed: make(chan struct{})}
+	if _, err := ReadHello(context.Background(), conn, true, nil); err == nil {
+		t.Fatal("accepted something else than a hello")
 	}
 }
