@@ -103,6 +103,13 @@ func clearMarker(stateDir string) {
 	}
 }
 
+// Fetcher downloads a file for an agent that has no network of its own (the core of the split agent): another
+// program does it, and what comes back is checked here all the same.
+type Fetcher interface {
+	// Fetch writes the file at url to w and passes on at most maxBytes.
+	Fetch(ctx context.Context, url, mode string, maxBytes int64, w io.Writer) error
+}
+
 // Installer downloads and puts a release in place of the running binary.
 type Installer struct {
 	StateDir string
@@ -115,6 +122,10 @@ type Installer struct {
 	GOOS, GOARCH string
 	Client       *http.Client
 	Now          func() time.Time
+	// Fetcher, when set, does the download instead of this process (the core has no network). Mode is the
+	// agent's mode, which the downloading program needs to know.
+	Fetcher Fetcher
+	Mode    string
 }
 
 func (in Installer) now() time.Time {
@@ -170,28 +181,41 @@ func (in Installer) Install(ctx context.Context, version, baseURL, manifest, sig
 }
 
 func (in Installer) download(ctx context.Context, source, target string, file release.File) error {
-	client := in.Client
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
-	if err != nil {
-		return fmt.Errorf("download request: %w", err)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return fmt.Errorf("download: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("download: HTTP %d", response.StatusCode)
-	}
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
 		return fmt.Errorf("create the download file: %w", err)
 	}
 	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(out, hash), io.LimitReader(response.Body, file.Size+1))
+	var written int64
+	var copyErr error
+	if in.Fetcher != nil {
+		// The file is written by this process, into a place only it can write: the program that downloaded it never has a way
+		// to change it after it was checked. At most one byte more than the manifest says is taken, so that a longer file is seen.
+		counter := &countingWriter{w: io.MultiWriter(out, hash)}
+		copyErr = in.Fetcher.Fetch(ctx, source, in.Mode, file.Size+1, counter)
+		written = counter.n
+	} else {
+		client := in.Client
+		if client == nil {
+			client = &http.Client{Timeout: 10 * time.Minute}
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
+		if err != nil {
+			_ = out.Close()
+			return fmt.Errorf("download request: %w", err)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			_ = out.Close()
+			return fmt.Errorf("download: %w", err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			_ = out.Close()
+			return fmt.Errorf("download: HTTP %d", response.StatusCode)
+		}
+		written, copyErr = io.Copy(io.MultiWriter(out, hash), io.LimitReader(response.Body, file.Size+1))
+	}
 	closeErr := out.Close()
 	if copyErr != nil {
 		return fmt.Errorf("download: %w", copyErr)
@@ -209,6 +233,18 @@ func (in Installer) download(ctx context.Context, source, target string, file re
 		return fmt.Errorf("make the download executable: %w", err)
 	}
 	return nil
+}
+
+// countingWriter counts what is written through it.
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // swap moves the running binary to .prev and the new one in its place. Renaming a running

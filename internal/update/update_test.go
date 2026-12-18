@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -179,5 +180,69 @@ func TestInstallRefuses(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(f.dir, MarkerFile)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s: marker left behind", name)
 		}
+	}
+}
+
+// fakeFetcher stands in for the relay: it hands over whatever it is told to.
+type fakeFetcher struct {
+	body  []byte
+	err   error
+	asked []string
+}
+
+func (f *fakeFetcher) Fetch(_ context.Context, url, mode string, maxBytes int64, w io.Writer) error {
+	f.asked = append(f.asked, url+" "+mode)
+	body := f.body
+	if int64(len(body)) > maxBytes {
+		body = body[:maxBytes]
+	}
+	if _, err := w.Write(body); err != nil {
+		return err
+	}
+	return f.err
+}
+
+func TestAnUpdateDownloadedByTheRelayIsCheckedLikeAnyOther(t *testing.T) {
+	f := newFixture(t)
+	manifest, signature := f.manifest(t, "0.4.0", "")
+	install := func(fetcher *fakeFetcher) error {
+		in := f.installer("0.3.0")
+		in.Fetcher, in.Mode = fetcher, "prod"
+		return in.Install(context.Background(), "0.4.0", "https://releases.example.test/agent-v0.4.0", manifest, signature)
+	}
+	// What the relay passes on is not trusted: another file, a longer one, a shorter one and a failure are all refused,
+	// and the binary in place is left as it was.
+	for name, fetcher := range map[string]*fakeFetcher{
+		"another file":  {body: []byte("evil agent binary 0.4.0")},
+		"a longer one":  {body: append(append([]byte{}, f.content...), "more"...)},
+		"a shorter one": {body: f.content[:5]},
+		"a failure":     {body: f.content, err: errors.New("the relay lost the connection")},
+	} {
+		if err := install(fetcher); err == nil {
+			t.Errorf("%s was installed", name)
+		}
+		if got := read(t, f.binary); got != "old agent binary 0.3.0" {
+			t.Fatalf("%s changed the binary: %q", name, got)
+		}
+	}
+	if err := install(&fakeFetcher{body: f.content}); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, f.binary) != string(f.content) || !strings.HasPrefix(read(t, f.binary+".prev"), "old") {
+		t.Fatal("the checked file was not swapped in")
+	}
+}
+
+func TestTheRelayIsToldTheAddressAndTheModeButNothingElse(t *testing.T) {
+	f := newFixture(t)
+	manifest, signature := f.manifest(t, "0.4.0", "")
+	fetcher := &fakeFetcher{body: f.content}
+	in := f.installer("0.3.0")
+	in.Fetcher, in.Mode = fetcher, "prod"
+	if err := in.Install(context.Background(), "0.4.0", "https://releases.example.test/agent-v0.4.0", manifest, signature); err != nil {
+		t.Fatal(err)
+	}
+	if len(fetcher.asked) != 1 || fetcher.asked[0] != "https://releases.example.test/agent-v0.4.0/muninnward-agent-linux-amd64 prod" {
+		t.Fatalf("%v", fetcher.asked)
 	}
 }

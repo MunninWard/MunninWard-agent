@@ -22,6 +22,10 @@ const (
 	KindOpen Kind = 1
 	// KindClose asks the relay to close the connection (body: CloseNotice as JSON).
 	KindClose Kind = 3
+	// KindFetch asks the relay to download a file for the core (body: FetchRequest as JSON). The number says which download.
+	KindFetch Kind = 4
+	// KindRestart tells the relay it is not the version of the core: it ends, and the service manager starts the one that is.
+	KindRestart Kind = 5
 )
 
 // Both ways.
@@ -40,11 +44,18 @@ const (
 	KindClosed Kind = 18
 	// KindOpenFailed says the connection could not be opened (body: Failure as JSON).
 	KindOpenFailed Kind = 19
+	// KindFetchData is a part of the file being downloaded (the body is the bytes).
+	KindFetchData Kind = 20
+	// KindFetchDone says the download is complete.
+	KindFetchDone Kind = 21
+	// KindFetchFailed says the download failed (body: Failure as JSON).
+	KindFetchFailed Kind = 22
 )
 
 func (k Kind) valid() bool {
 	switch k {
-	case KindOpen, KindClose, KindFrame, KindHello, KindOpened, KindClosed, KindOpenFailed:
+	case KindOpen, KindClose, KindFetch, KindRestart, KindFrame, KindHello, KindOpened, KindClosed, KindOpenFailed,
+		KindFetchData, KindFetchDone, KindFetchFailed:
 		return true
 	}
 	return false

@@ -47,6 +47,8 @@ type relayConn struct {
 	mu      sync.Mutex
 	sess    *sessionLink
 	nextGen atomic.Uint32
+	// fetches are the downloads under way, by number.
+	fetches map[uint32]*download
 }
 
 // Serve accepts relays until the listener is closed. A new relay replaces the old one (the old one has died or is being replaced).
@@ -103,10 +105,13 @@ func (s *Server) serveRelay(ctx context.Context, conn *ipc.Conn, peer ipc.Peer) 
 		return
 	}
 	if s.Version != "" && hello.Version != s.Version {
-		// The update replaces both parts at once; a mismatch is logged, not refused (a rollback may leave one behind for a moment).
-		s.Logger.Warn("the relay is another version than the core", "relay", hello.Version, "core", s.Version)
+		// An update replaces the binary both parts run from, and only the core restarts: the relay is told to start again from it.
+		s.Logger.Warn("the relay is another version than the core; it is asked to restart", "relay", hello.Version, "core", s.Version)
+		_ = conn.Send(ipc.KindRestart, 0, nil)
+		_ = conn.Close()
+		return
 	}
-	rc := &relayConn{conn: conn}
+	rc := &relayConn{conn: conn, fetches: map[uint32]*download{}}
 	s.replace(rc)
 	s.Logger.Info("the relay connected", "pid", peer.PID, "version", hello.Version)
 	defer func() {
@@ -239,6 +244,10 @@ func (rc *relayConn) fail(err error) {
 
 // dispatch handles one message from the relay. A message the relay has no business sending ends the relay's connection.
 func (rc *relayConn) dispatch(ctx context.Context, kind ipc.Kind, gen uint32, body []byte) error {
+	switch kind {
+	case ipc.KindFetchData, ipc.KindFetchDone, ipc.KindFetchFailed:
+		return rc.dispatchFetch(ctx, kind, gen, body)
+	}
 	sess := rc.current()
 	if sess == nil || gen != sess.gen {
 		// It belongs to a connection that has ended; the relay was a moment late.

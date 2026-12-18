@@ -24,6 +24,17 @@ type OpenRequest struct {
 	Pins []string `json:"pins,omitempty"`
 }
 
+// FetchRequest asks the relay to download a file. The core does not trust the answer: it checks size and hash itself.
+type FetchRequest struct {
+	URL  string `json:"url"`
+	Mode string `json:"mode"`
+	// MaxBytes is the most the relay may pass on.
+	MaxBytes int64 `json:"maxBytes"`
+}
+
+// FetchChunk is the size of a part of a download (well below MaxBody).
+const FetchChunk = 1 << 20
+
 // CloseNotice carries the close code of the connection to the platform (-1: none).
 type CloseNotice struct {
 	Code   int    `json:"code"`

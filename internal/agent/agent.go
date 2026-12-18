@@ -71,6 +71,8 @@ type Agent struct {
 	// RequireSigned: only talk to a platform that signs every frame. The split agent's core sets it: the
 	// connection is held by a program it does not trust.
 	RequireSigned bool
+	// Fetcher downloads updates for an agent that has no network of its own (the core of the split agent).
+	Fetcher update.Fetcher
 
 	key ed25519.PrivateKey
 	// nextKey is a rotated key the platform may already have switched to (crash during rotation).

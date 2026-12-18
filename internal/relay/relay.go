@@ -32,6 +32,10 @@ type Config struct {
 	Connector transport.Connector
 }
 
+// ErrRestart is what the relay ends with when the core says it is another version: a nonzero exit, so that the service
+// manager starts the relay again, and then from the binary that is now in place.
+var ErrRestart = errors.New("the core is another version than this relay: restarting")
+
 // Run is the relay: it connects to the core and forwards frames until ctx ends.
 func Run(ctx context.Context, cfg Config) error {
 	if cfg.Connector == nil {
@@ -44,6 +48,9 @@ func Run(ctx context.Context, cfg Config) error {
 			delay = time.Second
 			err = logging.Catch("relay", func() error { return serve(ctx, cfg, conn) })
 			_ = conn.Close()
+			if errors.Is(err, ErrRestart) {
+				return err
+			}
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -110,6 +117,15 @@ func serve(ctx context.Context, cfg Config, core *ipc.Conn) error {
 				defer logging.Recover("relay reader")
 				pump(ctx, conn, core, gen)
 			}(conn, gen)
+		case ipc.KindFetch:
+			var request ipc.FetchRequest
+			if err := ipc.Decode(body, &request); err != nil {
+				return err
+			}
+			go fetch(ctx, cfg.Logger, core, gen, request)
+		case ipc.KindRestart:
+			// The core is another version than this relay: end, and the service manager starts the right one.
+			return ErrRestart
 		case ipc.KindFrame:
 			if current == nil || gen != currentGen {
 				continue

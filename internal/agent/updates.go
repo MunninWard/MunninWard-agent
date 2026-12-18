@@ -68,7 +68,7 @@ func (a *Agent) startUpdate(ctx context.Context, conn transport.Conn, offer prot
 	}
 	installer := update.Installer{
 		StateDir: a.Store.Dir, Binary: a.Binary, Version: a.Version, ReleaseKey: a.ReleaseKey,
-		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Fetcher: a.Fetcher, Mode: a.state.Mode,
 	}
 	if a.Binary == "" {
 		a.updating.Store(false)
