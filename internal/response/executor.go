@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/inventory"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
@@ -30,7 +29,8 @@ type Executor struct {
 	// Policy is which orders the platform may give this machine, read from the signed
 	// configuration the agent is using right now. nil: no order is accepted.
 	Policy func() Policy
-	// Mode is the agent's mode; a dev agent refuses every order.
+	// Mode is the agent's mode. A dev agent carries out orders like any other (it is for test
+	// installations, where the connection may be unencrypted); the signature still has to verify.
 	Mode      func() string
 	Verifier  Verifier
 	Responder Responder
@@ -72,13 +72,9 @@ func (e *Executor) policy() Policy {
 	return e.Policy()
 }
 
-// Allowed lists the permissions this machine gives, as the heartbeat reports them. A dev agent
-// reports none.
+// Allowed lists the permissions this machine gives, as the heartbeat reports them.
 func (e *Executor) Allowed() []string {
 	allowed := []string{}
-	if e.Mode != nil && e.Mode() == identity.ModeDev {
-		return allowed
-	}
 	for _, permission := range e.policy().Allowed {
 		if e.canDo(permission) {
 			allowed = append(allowed, permission)
@@ -122,9 +118,6 @@ func (e *Executor) Handle(ctx context.Context, order protocol.ActionOrder) (resu
 }
 
 func (e *Executor) handle(ctx context.Context, order protocol.ActionOrder, now time.Time) (string, string) {
-	if e.Mode != nil && e.Mode() == identity.ModeDev {
-		return StateRefused, CodeDevMode
-	}
 	if err := e.Verifier.Verify(order); err != nil {
 		return refusalOf(err)
 	}

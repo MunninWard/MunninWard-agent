@@ -150,14 +150,14 @@ func TestTheBootTimeFirewallLockFollowsWhetherIsolationIsAllowed(t *testing.T) {
 	if got := seen(); len(got) != 2 || got[1] != "remove" {
 		t.Fatalf("calls = %v", got)
 	}
-	// A dev agent never isolates, so it installs nothing.
+	// A dev agent isolates like any other, so it installs the lock too.
 	mu.Lock()
 	allow = []string{response.PermIsolate}
 	mu.Unlock()
 	a.modeForActions = func() string { return identity.ModeDev }
 	a.responder = &response.Executor{Mode: a.modeForActions}
 	a.syncEarlyLock()
-	if got := seen(); len(got) != 2 {
-		t.Fatalf("a dev agent must not install the lock: %v", got)
+	if got := seen(); len(got) != 3 || got[2] != "install" {
+		t.Fatalf("a dev agent installs the lock as well: %v", got)
 	}
 }

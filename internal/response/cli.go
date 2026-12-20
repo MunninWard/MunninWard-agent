@@ -68,7 +68,7 @@ func printStatus(mode string, out io.Writer, hooks Hooks) error {
 	}
 	fmt.Fprintf(out, "Actions the platform may order (set in the platform): %s\n", listOrNone(policy.Allowed))
 	if mode == identity.ModeDev {
-		fmt.Fprintln(out, "This agent is in dev mode: it never carries out an action.")
+		fmt.Fprintln(out, "This agent is in dev mode (for test installations): it carries out orders over a connection that may be unencrypted.")
 	}
 	if policy.Checkin() > 0 {
 		fmt.Fprintf(out, "While isolated it asks the platform every %s whether the isolation is lifted.\n", policy.Checkin().Round(time.Minute))

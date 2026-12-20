@@ -176,14 +176,23 @@ func TestNothingIsAllowedUntilTheOwnerSaysSo(t *testing.T) {
 	expect(t, h.run(BlockIP, Params{IP: "203.0.113.9"}), StateRefused, CodeNotAllowed)
 }
 
-func TestADevAgentRefusesEverything(t *testing.T) {
+func TestADevAgentCarriesOutOrdersLikeAnyOther(t *testing.T) {
 	h := newHarness(t)
 	h.allow(Permissions...)
 	h.mode = identity.ModeDev
-	expect(t, h.run(BlockIP, Params{IP: "203.0.113.9"}), StateRefused, CodeDevMode)
-	if allowed := h.executor.Allowed(); len(allowed) != 0 {
-		t.Fatalf("a dev agent reports no allowed actions, got %v", allowed)
+	expect(t, h.run(BlockIP, Params{IP: "203.0.113.9"}), StateDone, CodeOK)
+	if allowed := h.executor.Allowed(); len(allowed) == 0 {
+		t.Fatal("a dev agent reports what it allows, like any other")
 	}
+}
+
+func TestADevAgentStillRefusesAnUnsignedOrder(t *testing.T) {
+	h := newHarness(t)
+	h.allow(Permissions...)
+	h.mode = identity.ModeDev
+	forged := h.order(BlockIP, Params{IP: "203.0.113.9"})
+	forged.Params = json.RawMessage(`{"ip":"203.0.113.10"}`)
+	expect(t, h.executor.Handle(context.Background(), forged), StateRefused, CodeSignature)
 }
 
 func TestOrdersMustBeSignedByThePinnedKeyAndBeCurrent(t *testing.T) {

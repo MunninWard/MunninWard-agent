@@ -156,7 +156,8 @@ muninnward-agent actions status             # shows what the platform allows
 muninnward-agent actions release-isolation  # lifts an isolation from the machine
 ```
 
-An agent in `dev` mode never carries out an action. Never root or
+An agent in `dev` mode (test installations, where the connection may be unencrypted) carries out actions like any other from
+0.5.12: the orders are signed, but what is sent can be read on the network. Never root or
 Administrator, never the last administrator and never the platform's own address. Isolating shuts down every network
 adapter behind a firewall lock that only lets the agent's own connection to the platform through, and it is put back if
 an adapter comes up or the machine restarts. `release-isolation` ends it from the machine. Protocol and limits:

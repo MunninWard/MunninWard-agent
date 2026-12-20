@@ -113,8 +113,8 @@ const (
 )
 
 // syncEarlyLock installs the unit that puts an isolated machine's firewall lock back before the
-// network comes up at boot, while the platform allows isolation (and the agent is not in dev
-// mode), and takes it away again when it does not. A failure is tried again at the next change.
+// network comes up at boot, while the platform allows isolation, and takes it away again when it does not.
+// A failure is tried again at the next change.
 func (a *Agent) syncEarlyLock() {
 	_ = logging.Catch("sync the early firewall lock", func() error {
 		locker, ok := a.Platform.(platform.EarlyLocker)
@@ -124,7 +124,7 @@ func (a *Agent) syncEarlyLock() {
 		a.earlyLockMu.Lock()
 		defer a.earlyLockMu.Unlock()
 		wanted := earlyLockOff
-		if !a.devMode() && a.responsePolicy().Allows(response.PermIsolate) {
+		if a.responsePolicy().Allows(response.PermIsolate) {
 			wanted = earlyLockOn
 		}
 		if a.earlyLock == wanted {
@@ -150,11 +150,6 @@ func (a *Agent) syncEarlyLock() {
 		a.earlyLock = wanted
 		return nil
 	})
-}
-
-// devMode: a dev agent never carries out an order.
-func (a *Agent) devMode() bool {
-	return a.responder != nil && a.responder.Mode != nil && a.responder.Mode() == identity.ModeDev
 }
 
 // accountsNow takes a fresh account snapshot for the checks before an order.
