@@ -27,6 +27,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/logs"
 	"github.com/MunninWard/MunninWard-agent/internal/metrics"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/ratelimit"
 	"github.com/MunninWard/MunninWard-agent/internal/removal"
 	"github.com/MunninWard/MunninWard-agent/internal/response"
 	"github.com/MunninWard/MunninWard-agent/internal/thresholds"
@@ -136,6 +137,9 @@ type Agent struct {
 	mu         sync.Mutex
 	cfg        config.Config
 	cfgVersion int
+	// rateLimits paces event batches by the server-set limits; nil until first use (or when there are none).
+	rateLimits      *ratelimit.Client
+	rateLimitsTried bool
 	watchers   []chan struct{}
 	// reconnect tells the session that its connection is to be given up.
 	reconnect chan struct{}

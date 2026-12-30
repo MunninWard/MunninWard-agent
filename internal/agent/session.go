@@ -19,6 +19,7 @@ import (
 	"github.com/MunninWard/MunninWard-agent/internal/identity"
 	"github.com/MunninWard/MunninWard-agent/internal/logging"
 	"github.com/MunninWard/MunninWard-agent/internal/protocol"
+	"github.com/MunninWard/MunninWard-agent/internal/ratelimit"
 	"github.com/MunninWard/MunninWard-agent/internal/secure"
 	"github.com/MunninWard/MunninWard-agent/internal/transport"
 )
@@ -300,6 +301,13 @@ func (a *Agent) session(ctx context.Context, onConnected func()) (connected bool
 			size += len(record.Data)
 			last = record.Seq
 		}
+		// Server-set limits: a batch that does not fit waits in the buffer for a later try.
+		limits := a.rateLimitsFor(sendCtx)
+		limits.Touch(sendCtx)
+		if wait := limits.Reserve(ratelimit.EventsPolicyKey, len(events)); wait > 0 {
+			a.pauseFlush(wait)
+			return nil
+		}
 		inflight = true
 		return a.send(sendCtx, conn, "logs.batch", logsIDPrefix+strconv.FormatUint(last, 10), protocol.LogsBatch{Seq: last, Events: events})
 	}
@@ -492,6 +500,10 @@ func (a *Agent) handle(ctx context.Context, conn transport.Conn, frame protocol.
 				wait = defaultRetryAfter
 			}
 			a.pauseFlush(wait)
+			if message.Code == "rate_limited" {
+				// The limits may have changed: fetch them again (shared with any fetch already running).
+				a.rateLimitsFor(context.Background()).Trigger(context.Background())
+			}
 			a.Logger.Warn("gateway did not store events; retrying later", "code", message.Code, "in", wait)
 			return nil
 		}
